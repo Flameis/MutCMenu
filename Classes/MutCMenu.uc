@@ -671,6 +671,10 @@ simulated function Mutate(string mutateString, PlayerController sender)
         case "REMOVEFLAGS":
             FlagAdminCommand(sender, command);
             break;
+
+        case "GIVEFLAG":
+            GiveFlagCommand(sender, params);
+            break;
     }
     if (IsAuthorized(sender))
     {
@@ -1344,6 +1348,85 @@ function FlagAdminCommand(PlayerController Sender, string Command)
         FlagAnnounce(Sender.PlayerReplicationInfo.PlayerName$" removed the flags");
 }
 
+// mutate giveflag [--team <team>|neutral] [--flag <name>] [--giveto <team>|anyone] (-t, -f, -o): admins only. Every flag
+// lying on the ground (or only the ones of that team or faction) goes at once to a random living player (of the --giveto
+// team, or anyone), each to a different player.
+function GiveFlagCommand(PlayerController Sender, array<string> Tokens)
+{
+    local CMAFlag F;
+    local Pawn P;
+    local string TeamText, FlagText, GiveToText;
+    local int Faction, GiveTeam, Given, Waiting;
+
+    if (!IsAuthorized(Sender))
+    {
+        PrivateMessage(Sender, "[CMenu] Only admins can give flags out");
+        return;
+    }
+
+    GiveTeam = class'CMAFlag'.const.GIVE_ANYONE;
+    GiveToText = class'CmdOptions'.static.Get(Tokens, "giveto", "o");
+    if (GiveToText != "" && !(GiveToText ~= "anyone") && !(GiveToText ~= "any") && !(GiveToText ~= "both"))
+    {
+        GiveTeam = ParseFlagTeam(GiveToText);
+        if (GiveTeam != `AXIS_TEAM_INDEX && GiveTeam != `ALLIES_TEAM_INDEX)
+        {
+            PrivateMessage(Sender, "[CMenu] --giveto takes "$Locs(class'CMAFlag'.static.TeamWord(WorldInfo, `AXIS_TEAM_INDEX))$"|"
+                $Locs(class'CMAFlag'.static.TeamWord(WorldInfo, `ALLIES_TEAM_INDEX))$"|anyone (who the flag is given to)");
+            return;
+        }
+    }
+
+    // Which flags: all of them, or one faction (by --flag, or a team's own flag, or the neutral one)
+    Faction = -1;
+    TeamText = class'CmdOptions'.static.GetOrPositional(Tokens, "team", "t");
+    FlagText = class'CmdOptions'.static.Get(Tokens, "flag", "f");
+    if (FlagText == "" && TeamText ~= "neutral")
+        FlagText = "neutral";
+    if (FlagText != "")
+    {
+        Faction = class'CMAFlag'.static.FindFaction(FlagText);
+        if (Faction == -1)
+        {
+            PrivateMessage(Sender, "[CMenu] Unknown flag '"$FlagText$"'. Flags: "$class'CMAFlag'.static.FactionNames());
+            return;
+        }
+    }
+    else if (TeamText != "")
+    {
+        Faction = ParseFlagTeam(TeamText);
+        if (Faction != `AXIS_TEAM_INDEX && Faction != `ALLIES_TEAM_INDEX)
+        {
+            PrivateMessage(Sender, "[CMenu] Usage: mutate giveflag [--team "$FlagTeamChoices()$"|neutral] [--flag <name>] [--giveto <team>|anyone]");
+            return;
+        }
+        Faction = class'CMAFlag'.static.FactionForTeam(WorldInfo, Faction);
+    }
+
+    foreach DynamicActors(class'CMAFlag', F)
+    {
+        if (Faction != -1 && F.Faction != Faction)
+            continue;
+        if (F.Carrier != None)
+            continue;
+        Waiting++;
+        P = F.GiveNow(GiveTeam);
+        if (P == None)
+            continue;
+        F.bGiven = true; // its own give timer, if it has one, has nothing left to do until it goes home
+        Given++;
+        if (!F.bAnnounce) // otherwise the flag has told everyone already
+            FlagAnnounce(P.PlayerReplicationInfo.PlayerName$" was given the "$F.Label()$" flag by "$Sender.PlayerReplicationInfo.PlayerName);
+    }
+
+    if (Waiting == 0)
+        PrivateMessage(Sender, "[CMenu] There is no flag on the ground to give out"$(Faction != -1 ? " of that kind" : ""));
+    else if (Given == 0)
+        PrivateMessage(Sender, "[CMenu] Nobody can take a flag: no living player"$(GiveTeam < 2 ? " on that team" : "")$" without one");
+    else
+        PrivateMessage(Sender, "[CMenu] Gave out "$Given$" flag"$(Given == 1 ? "" : "s")$(Given < Waiting ? " ("$(Waiting - Given)$" left: not enough players to take them)" : ""));
+}
+
 // =================================================================
 // Option syntax ("--option value" / "-o value")
 // =================================================================
@@ -1392,6 +1475,9 @@ function bool CommandOptions(string Command, out string Known)
             return true;
         case "SPAWNFLAG":
             Known = "team/t flag/f beam/b announce/a map/m timer/d carried/c give/g giveto/o place/p nobeam/n";
+            return true;
+        case "GIVEFLAG":
+            Known = "team/t flag/f giveto/o";
             return true;
         case "SPAWNPLANE":
             Known = "fly/f";

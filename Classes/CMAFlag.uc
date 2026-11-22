@@ -5,8 +5,8 @@
 // Each flag is placed with its own options (all off unless asked for): a beam above it so it can be found, pickups and
 // drops announced to the server, and which team's players see it on their map (after a timer from the match going live,
 // and only on the ground unless it is also shown while carried). Spectators always see every flag on their map.
-// Two more options: given out (--give) it stays hidden at home until the match has been live that long, then goes to a
-// random living player (of one team, or anyone); as an item (--place) its carrier also gets a CTF Flag item
+// Two more options: given out (--give) it goes to a random living player (of one team, or anyone) if nobody carries it
+// once the match has been live that long ("mutate giveflag" gives it out at once); as an item (--place) its carrier also gets a CTF Flag item
 // (CMItem_CTFFlag) to plant it with, like a trap, which goes when the flag leaves them.
 // Each flag belongs to one faction (Factions: US Army, USMC, DAK, ...), chosen when it is placed and kept whoever carries
 // it. A neutral flag is white until picked up, then shows the flag of the last team to carry it until it goes home. A team's faction comes from the map: its forces on a Vietnam map, its roles on a WW2 or Winter War map. Every flag
@@ -197,9 +197,6 @@ function bool WaitingToBeGiven()
 
 function CheckGive()
 {
-    local Pawn P;
-    local PlayerController PC;
-
     if (GiveDelay <= 0 || bGiven || MyMut == None || MyMut.LiveFor() < GiveDelay || WorldInfo.TimeSeconds - WaitStart < GiveDelay)
         return;
     if (Carrier != None)
@@ -207,20 +204,33 @@ function CheckGive()
         bGiven = true; // someone took it in time: no tie breaker needed
         return;
     }
-    P = RandomRecipient();
+    if (GiveNow(GiveTeam) != None)
+        bGiven = true; // otherwise nobody to give it to: tried again next second
+}
+
+// Hands it to a random living player of Team (GIVE_ANYONE for anyone) straight away, from wherever it lies, and tells
+// them. Used by the give timer and by "mutate giveflag". None when it is carried or nobody could take it.
+function Pawn GiveNow(byte Team)
+{
+    local Pawn P;
+    local PlayerController PC;
+
+    if (Carrier != None)
+        return None;
+    P = RandomRecipient(Team);
     if (P == None)
-        return; // nobody to give it to: tried again next second
-    bGiven = true;
+        return None;
     PickUp(P, true);
     PC = PlayerController(P.Controller);
     if (PC == None && P.DrivenVehicle != None)
         PC = PlayerController(P.DrivenVehicle.Controller);
-    if (PC != None)
+    if (PC != None && MyMut != None)
         MyMut.PrivateMessage(PC, "[CMenu] You have been given the "$Label()$" flag");
+    return P;
 }
 
-// A random living player who could carry it: of GiveTeam (or anyone), on foot or in a vehicle, not carrying a flag
-function Pawn RandomRecipient()
+// A random living player who could carry it: of Team (or anyone), on foot or in a vehicle, not carrying a flag
+function Pawn RandomRecipient(byte Team)
 {
     local array<Pawn> Candidates;
     local ROPawn P;
@@ -229,7 +239,7 @@ function Pawn RandomRecipient()
     {
         if (!CanKeepCarrying(P) || CarriesAFlag(P))
             continue;
-        if (GiveTeam < 2 && P.GetTeamNum() != GiveTeam)
+        if (Team < GIVE_ANYONE && P.GetTeamNum() != Team)
             continue;
         Candidates.AddItem(P);
     }

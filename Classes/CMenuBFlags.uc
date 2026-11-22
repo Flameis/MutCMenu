@@ -2,14 +2,16 @@
 // Actors menu's (whose preview code it shares). Switches in the menu set the options the next flags placed from it get,
 // all off until switched on and remembered between games: a beam above the flag, pickups and drops announced to the
 // server, which team's players see the flag on their map, a timer from the match going live before they do, and whether
-// they see it there while it is carried, a timer from the match going live before it is given to a random player (and
-// which team's), and whether its carrier gets a CTF Flag item to plant it with. The command line entry makes any other flag. Anyone can place a flag; resetting
-// and removing them is for admins (the server checks again).
+// they see it there while it is carried, whether it is given to a random player (off until switched on) and how long after
+// the match goes live (and to which team's), and whether its carrier gets a CTF Flag item to plant it with. The command
+// line entry makes any other flag. Anyone can place a flag; giving them out now, resetting and removing them is for admins
+// (the server checks again).
 class CMenuBFlags extends CMenuBActors
 	config(MutCMenu_Client);
 
 var config bool bFlagBeam, bFlagAnnounce, bFlagMapCarried, bFlagPlace;
-var config int FlagGiveTimer;   // seconds after the match goes live before the flag is given to a random player, 0 for never
+var config bool bFlagGive;      // given to a random player FlagGiveTimer seconds after the match goes live (off when not set)
+var config int FlagGiveTimer;   // seconds after the match goes live before the flag is given out, 0 (not set) for DEFAULT_GIVE_TIMER
 var config byte FlagGiveTo;     // GIVETO_: who it is given to
 var config byte FlagMapTeams;   // CMAFlag's MAP_ bits: whose players see the flags on their map
 var config int FlagMapTimer;    // seconds after the match goes live before they do
@@ -24,6 +26,8 @@ const TEAM_NEUTRAL = 2;
 const GIVETO_ANYONE = 0;
 const GIVETO_NORTH = 1;
 const GIVETO_SOUTH = 2;
+
+const DEFAULT_GIVE_TIMER = 60;
 
 function Initialize()
 {
@@ -41,6 +45,7 @@ function Initialize()
 		AddEntry(TimerLabel(), "FLAGOPT_TIMER");
 		AddEntry(CarriedLabel(), "FLAGOPT_CARRIED");
 		AddEntry(GiveLabel(), "FLAGOPT_GIVE");
+		AddEntry(GiveTimerLabel(), "FLAGOPT_GIVETIMER");
 		AddEntry(GiveToLabel(), "FLAGOPT_GIVETO");
 		AddEntry(PlaceLabel(), "FLAGOPT_PLACE");
 		// No preview: types the command in the console with the options explained, for flags the entries above can't make
@@ -48,6 +53,7 @@ function Initialize()
 	}
 	if (bIsAuthorized && PC != None)
 	{
+		AddEntry("Give Flags Out Now", "GIVEFLAGNOW");
 		AddEntry("Reset Flags", "RESETFLAGS");
 		AddEntry("Remove Flags", "REMOVEFLAGS");
 	}
@@ -141,7 +147,23 @@ static function int NextStep(array<int> Steps, int Current)
 
 function string GiveLabel()
 {
-	return "Give To Random Player: "$(FlagGiveTimer > 0 ? TimerText(FlagGiveTimer) : "Off");
+	return "Give To Random Player: "$SwitchText(bFlagGive);
+}
+
+function int GiveTimer()
+{
+	return FlagGiveTimer > 0 ? FlagGiveTimer : DEFAULT_GIVE_TIMER;
+}
+
+function string GiveTimerLabel()
+{
+	return "Give Timer: "$TimerText(GiveTimer());
+}
+
+// The seconds the server is sent: 0 (never given out) while the switch is off
+function int GiveDelay()
+{
+	return bFlagGive ? GiveTimer() : 0;
 }
 
 function string GiveToLabel()
@@ -193,6 +215,7 @@ function RefreshLabels()
 	SetLabel("FLAGOPT_TIMER", TimerLabel());
 	SetLabel("FLAGOPT_CARRIED", CarriedLabel());
 	SetLabel("FLAGOPT_GIVE", GiveLabel());
+	SetLabel("FLAGOPT_GIVETIMER", GiveTimerLabel());
 	SetLabel("FLAGOPT_GIVETO", GiveToLabel());
 	SetLabel("FLAGOPT_PLACE", PlaceLabel());
 	FindCMenuLength();
@@ -238,8 +261,21 @@ function bool CheckExceptions(string Command)
 			return true;
 
 		case "FLAGOPT_GIVE":
-			FlagGiveTimer = NextStep(GiveSteps, FlagGiveTimer);
+			bFlagGive = !bFlagGive;
 			SwitchChanged(GiveLabel());
+			return true;
+
+		case "FLAGOPT_GIVETIMER":
+			// 10 s up to 10 min, then round to 10 s again
+			FlagGiveTimer = NextStep(GiveSteps, GiveTimer());
+			if (FlagGiveTimer <= 0)
+				FlagGiveTimer = GiveSteps[0];
+			SwitchChanged(GiveTimerLabel());
+			return true;
+
+		case "GIVEFLAGNOW":
+			// Every flag on the ground to a random player, of the team the Given To switch names
+			PC.ConsoleCommand("mutate giveflag"$(GiveTeam() < 2 ? " --giveto "$GiveTeam() : ""));
 			return true;
 
 		case "FLAGOPT_GIVETO":
@@ -300,7 +336,7 @@ function DoPlace()
 		case "CTFFLAGSOUTH":
 		case "CTFFLAGNEUTRAL":
 			MyDA.ServerPlaceFlag(PlaceLoc, SpawnTeamIndex, bFlagBeam, bFlagAnnounce, FlagMapTeams, FlagMapTimer, bFlagMapCarried,
-				FlagGiveTimer, GiveTeam(), bFlagPlace);
+				GiveDelay(), GiveTeam(), bFlagPlace);
 			return;
 	}
 }
