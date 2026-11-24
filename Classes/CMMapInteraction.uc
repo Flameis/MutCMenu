@@ -67,6 +67,12 @@ const A_CTX_COLOUR = 17;   // a colour in the middle-click menu on a drawing (Ar
 const A_ZONE_BUILD = 18;   // the Restrict tool's switch: movement restrictions, boundaries (kept in while live) or build zones
 const A_OPACITY = 19;     // the drawings' opacity slider (dragged)
 const A_BOUND_TEAM = 20;  // the Restrict tool's Holds switch for boundaries: the team it is drawn for, North or South
+const A_KEYPADS = 21;     // the keypad grid over the map, on or off
+
+// The keypad grid
+const KEYPAD_LINES = 30;          // keypad rows (and columns) across the map: 10 grid squares of 3
+const KEYPAD_NUMBER_SIZE = 36.0;  // how big (pixels at 1080p) a keypad must be on the screen to get its number
+const KEYPAD_NUMBER_ALPHA = 110;
 
 // The middle-click menus
 const MENU_NONE = 0;
@@ -188,6 +194,7 @@ struct SentItem
 };
 
 var config bool bToolsHidden; // the player folded the toolbar away
+var config bool bKeypadGrid;  // the player turned on the keypad grid over the map (off when not set)
 var config byte DrawingFade;  // how see-through the map drawings are, in percent (0, solid, when not set; at most MAX_FADE)
 var config string ZoneDecalMaterial, ZoneDecalTexture; // the paint for movement restrictions (CMZoneDecals has the defaults)
 var config bool bNoPlayerNames; // the player turned off the name shown when the cursor is over a player on the map (on when not set)
@@ -972,7 +979,86 @@ function PressButton(ToolButton B)
             bSliding = true; // follows the mouse until the button is let go (UpdateSlider)
             UpdateSlider();
             break;
+        case A_KEYPADS:
+            bKeypadGrid = !bKeypadGrid;
+            SaveConfig();
+            break;
     }
+}
+
+// The keypad grid (bKeypadGrid): each of the game's grid squares cut into the 3 by 3 keypads the drop and call-in
+// commands use, laid out like a number pad (7 8 9 along the north edge), in thin lines between the game's own grid
+// lines. Once a keypad is big enough on the screen (zoomed in), its number is written in it.
+function DrawKeypadGrid(Canvas C, ROHUDWidgetOverheadMap OM)
+{
+    local float G, Step, P, CellPx, XL, YL, Scale;
+    local vector2D A, B, W, S;
+    local int i, j;
+    local string Num;
+    local color LineCol;
+
+    if (OM == None || OM.GridDivisionSizeWorld <= 0)
+        return;
+    G = OM.GridDivisionSizeWorld;
+    Step = G / 3.0;
+    LineCol = MakeColor(0, 0, 0, 120); // dark like the game's grid, lighter and thinner
+
+    // North-south lines (the keypad columns), then east-west lines (the keypad rows), skipping the game's own lines
+    for (i = 1; i < KEYPAD_LINES; i++)
+    {
+        if (i % 3 == 0)
+            continue;
+        P = OM.WorldMinY + i * Step;
+        if (P > MinWY && P < MaxWY)
+        {
+            A.X = OM.WorldMaxX;
+            A.Y = P;
+            B.X = OM.WorldMaxX - G * 10;
+            B.Y = P;
+            DrawSegment(C, WorldToScreen(A), WorldToScreen(B), FMax(1.0, UIScale), LineCol);
+        }
+        P = OM.WorldMaxX - i * Step;
+        if (P > MinWX && P < MaxWX)
+        {
+            A.X = P;
+            A.Y = OM.WorldMinY;
+            B.X = P;
+            B.Y = OM.WorldMinY + G * 10;
+            DrawSegment(C, WorldToScreen(A), WorldToScreen(B), FMax(1.0, UIScale), LineCol);
+        }
+    }
+
+    CellPx = Step * ScaleX;
+    if (CellPx < KEYPAD_NUMBER_SIZE * UIScale)
+        return;
+    C.Font = class'Engine'.static.GetSmallFont();
+    C.TextSize("8", XL, YL);
+    Scale = FMin(CellPx * 0.35 / FMax(YL, 1.0), 1.5 * UIScale);
+    for (j = 0; j < KEYPAD_LINES; j++)
+    {
+        W.X = OM.WorldMaxX - (j + 0.5) * Step;
+        if (W.X < MinWX || W.X > MaxWX)
+            continue;
+        for (i = 0; i < KEYPAD_LINES; i++)
+        {
+            W.Y = OM.WorldMinY + (i + 0.5) * Step;
+            if (W.Y < MinWY || W.Y > MaxWY)
+                continue;
+            Num = string(KeypadAt(j, i));
+            S = WorldToScreen(W);
+            C.TextSize(Num, XL, YL);
+            C.SetDrawColor(LineCol.R, LineCol.G, LineCol.B, KEYPAD_NUMBER_ALPHA);
+            C.SetPos(S.X - XL * Scale * 0.5, S.Y - YL * Scale * 0.5);
+            C.DrawText(Num, false, Scale, Scale);
+        }
+    }
+}
+
+// The keypad number in keypad row Row (from the north edge of the map) and column Col (from the west edge): laid out
+// like a number pad, 7 8 9 along each grid square's north edge and 1 2 3 along its south edge
+static function int KeypadAt(int Row, int Col)
+{
+    return (2 - Row % 3) * 3 + Col % 3 + 1;
 }
 
 // The drawings' opacity slider: from MAX_FADE see-through at the left to solid at the right
@@ -1624,6 +1710,8 @@ event PostRender(Canvas C)
 
     // Each kind of thing on the map in its own layer, so what must be on top always is (see PushLayer for the order)
     PushPriority(C, DSP_High);
+    if (bKeypadGrid)
+        DrawKeypadGrid(C, MapWidget);
     if (MapIconShown(MAPICON_BORDERS))
         DrawObjectiveBorders(C, PC);
     PopLayer(C);
@@ -2540,6 +2628,9 @@ function DrawToolbar(Canvas C, PlayerController PC)
     AddButton(X, Y, Inner, BtnH, A_OPACITY, 0, "Opacity: "$Round(DrawingOpacity() * 100)$"%", bSliding);
     SliderX = X;
     SliderW = Inner;
+    Y += BtnH + Gap;
+    // Each grid square cut into its keypads, for the player's own map
+    AddButton(X, Y, Inner, BtnH, A_KEYPADS, 0, "Keypad grid", bKeypadGrid);
     Y += BtnH + Gap;
 
     // The Map icons menu: what the map shows besides the drawings. Each button is framed while that kind is shown.

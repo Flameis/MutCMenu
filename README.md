@@ -481,6 +481,7 @@ Use it to show players where they may or may not go. The button under the shapes
 | Clear every drawing | Scrim admins only: clears the map for everyone |
 | Hide drawings | Hides all drawings on your own map (nothing changes for anyone else) |
 | Opacity | A slider for how solid the drawings are on your own map: drag (or click) along it, from 10% at the left to 100% (solid) at the right, in steps of 5%. Only the drawings fade; the map, players and icons don't. Your setting is kept for next time and changes nothing for anyone else |
+| Keypad grid | Draws the keypads over your own map: each grid square cut into 3 by 3 smaller squares, numbered like a number pad (7 8 9 along the square's north edge, 1 2 3 along its south edge), the same keypads the drop and call-in commands use. Zoom in and each keypad shows its number. Click again to turn it off. Your setting is kept for next time and changes nothing for anyone else |
 | Map icons | Folds open a small menu of what the map shows besides the drawings. Each button has a gold frame while that kind is shown; click it to hide or show it. Your choices are kept for next time (see the table below) |
 
 **The Map icons menu**
