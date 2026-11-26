@@ -138,6 +138,7 @@ var vector                      LookFromClient, LookNormalFromClient;
 var bool                        bLookFromClientHit;
 var float                       FSNextCallTime[2];
 var bool                        bObjectivesHidden;   // custom objectives are switched off for the game's spawn search (see HideObjectivesFromSpawnSearch)
+var array<string>                AuditReported;       // what the package audit has already reported (once each)
 var bool                        bToldAmbushOff;      // the North team was told ambush respawn is off while a custom objective is open
 
 // =================================================================
@@ -680,6 +681,10 @@ simulated function Mutate(string mutateString, PlayerController sender)
     {
         switch (command)
         {
+            case "AUDITPACKAGES":
+                AuditCommand(sender);
+                break;
+
             case "CMENUPCMANAGER":
                 ToggleCMenuVisiblity(sender, "CMENUPCMANAGER", secondaryparam);
                 break;
@@ -1469,6 +1474,7 @@ function bool CommandOptions(string Command, out string Known)
             Known = "name/n";
             return true;
         case "LAYOUTS":
+        case "AUDITPACKAGES":
             return true;
         case "DELETEOBJ":
             Known = "obj/o";
@@ -2052,7 +2058,7 @@ function int LoadLayout(string LayoutName, out int Skipped)
             Skipped++;
             continue;
         }
-        SM = StaticMesh(DynamicLoadObject(Mesh, class'StaticMesh', true));
+        SM = PathAllowed(Mesh) ? StaticMesh(DynamicLoadObject(Mesh, class'StaticMesh', true)) : None;
         Piece = (SM != None) ? Spawn(class'CMAStaticMesh',, 'StaticMesh', Loc, Rot,, true) : None;
         if (Piece == None)
         {
@@ -3905,6 +3911,7 @@ function LoadObjects()
     LoadBuilderMeshes();
     UpdateBuilderInfo();
     SetTimer(1.0, true, 'UpdateBuilderInfo');
+    SetTimer(30.0, true, 'AuditModPackages');
 }
 
 // The Builder's catalogue: the server's own list when it has one, otherwise the built-in one
@@ -3960,6 +3967,117 @@ function SendBuilderCatalogue(DummyActor DA)
         DA.ClientAddCataloguePiece(List[i].Category, List[i].Label, List[i].Mesh, List[i].Cost, List[i].Health);
 }
 
+// =================================================================
+// Mod content guard
+// =================================================================
+
+// Whether a mod's content may be loaded on this map: its bLoad setting is on (Winter War and WW2 maps turn theirs on in
+// ApplyMapModLoads), or this is a standalone debug game, or (GreenMen) the map is a GreenMen one
+function bool ModActive(int Mod)
+{
+    local string Prefix;
+
+    if (bForceModLoads)
+        return true;
+    switch (Mod)
+    {
+        case class'CMModGuard'.const.MOD_WW: return bLoadWW;
+        case class'CMModGuard'.const.MOD_WW2: return bLoadWW2;
+        case class'CMModGuard'.const.MOD_GOM3: return bLoadGOM3;
+        case class'CMModGuard'.const.MOD_GOM4: return bLoadGOM4;
+        case class'CMModGuard'.const.MOD_EXTRAS: return bLoadExtras;
+        case class'CMModGuard'.const.MOD_GM:
+            Prefix = Caps(Left(WorldInfo.GetMapName(true), 4));
+            return Prefix == "GMTE" || Prefix == "GMSU";
+    }
+    return true;
+}
+
+// False for a path in a mod's package when that mod is not active: it would be loaded on the server, and every joining
+// player would have to download it
+function bool PathAllowed(string Path)
+{
+    local int Mod;
+
+    Mod = class'CMModGuard'.static.ModOfPackage(class'CMModGuard'.static.PackageOfPath(Path));
+    if (Mod == class'CMModGuard'.const.MOD_NONE || ModActive(Mod))
+        return true;
+    `log("[MutCMenu] Not loading "$Path$": "$class'CMModGuard'.static.ModName(Mod)$" is not on for this map");
+    return false;
+}
+
+// Looks for mod content that is loaded although its mod is not active here: the packages in CMModGuard.AuditPackages,
+// and actors from a mod's packages. Not loaded by this check (FindObject only finds what is already there). Each find is
+// logged and sent to the admins once; the Reporter is told about every one. Returns how many there are.
+function int RunAudit(optional PlayerController Reporter)
+{
+    local int i, Mod, Found;
+    local Actor A;
+    local string Pkg, Key, Msg;
+    local array<string> Seen;
+
+    for (i = 0; i < class'CMModGuard'.default.AuditPackages.Length; i++)
+    {
+        Pkg = class'CMModGuard'.default.AuditPackages[i];
+        Mod = class'CMModGuard'.static.ModOfPackage(Pkg);
+        if (Mod == class'CMModGuard'.const.MOD_NONE || ModActive(Mod))
+            continue;
+        if (FindObject(Pkg, class'Package') != None)
+        {
+            Found++;
+            AuditReport(Reporter, "pkg:"$Pkg, "[CMenu] Package "$Pkg$" is loaded but "$class'CMModGuard'.static.ModName(Mod)$" is not on for this map");
+        }
+    }
+
+    foreach DynamicActors(class'Actor', A)
+    {
+        Pkg = string(A.Class.GetPackageName());
+        Mod = class'CMModGuard'.static.ModOfPackage(Pkg);
+        if (Mod == class'CMModGuard'.const.MOD_NONE || Mod == class'CMModGuard'.const.MOD_EXTRAS || ModActive(Mod))
+            continue;
+        Key = "actor:"$A.Class.Name;
+        if (Seen.Find(Key) != INDEX_NONE)
+            continue;
+        Seen.AddItem(Key);
+        Found++;
+        Msg = "[CMenu] An actor of class "$A.Class.Name$" ("$Pkg$") exists but "$class'CMModGuard'.static.ModName(Mod)$" is not on for this map";
+        AuditReport(Reporter, Key, Msg);
+    }
+    return Found;
+}
+
+function AuditModPackages()
+{
+    RunAudit();
+}
+
+function AuditReport(PlayerController Reporter, string Key, string Msg)
+{
+    local PlayerController PC;
+
+    if (Reporter != None)
+        PrivateMessage(Reporter, Msg);
+    if (AuditReported.Find(Key) != INDEX_NONE)
+        return;
+    AuditReported.AddItem(Key);
+    `log("[MutCMenu] Audit: "$Msg);
+    foreach WorldInfo.AllControllers(class'PlayerController', PC)
+    {
+        if (PC != Reporter && IsAuthorized(PC))
+            PrivateMessage(PC, Msg);
+    }
+}
+
+// mutate auditpackages: admins. Says whether any mod's content is loaded without being on for this map.
+function AuditCommand(PlayerController Sender)
+{
+    local int Found;
+
+    Found = RunAudit(Sender);
+    PrivateMessage(Sender, Found == 0 ? "[CMenu] Package audit: no mod content is loaded that this map doesn't use."
+        : "[CMenu] Package audit: "$Found$" stray mod package(s) or actor(s) listed above (also in the server log).");
+}
+
 // Loads a class into the map's shared content list (the game empties that list while it starts up, before this runs).
 // 1 when it was added.
 function int AddSharedContent(string Path)
@@ -3968,7 +4086,7 @@ function int AddSharedContent(string Path)
     local Object O;
 
     ROMI = ROMapInfo(WorldInfo.GetMapInfo());
-    if (Path == "" || ROMI == None)
+    if (Path == "" || ROMI == None || !PathAllowed(Path))
         return 0;
     O = DynamicLoadObject(Path, class'Class', true);
     if (O == None)

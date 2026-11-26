@@ -600,10 +600,10 @@ reliable server function SpawnVehicle(string VehicleName, vector PlaceLoc, rotat
         return;
     ROP = ROPawn(PlayerController(Owner).Pawn);
 
-    VehicleClass = class<ROVehicle>(DynamicLoadObject(VehicleName, class'Class', true));
+    VehicleClass = MyMut.PathAllowed(VehicleName) ? class<ROVehicle>(DynamicLoadObject(VehicleName, class'Class', true)) : None;
     if (VehicleClass == None)
     {
-        MyMut.PrivateMessage(PlayerController(Owner), "[CMenu] There is no vehicle called "$VehicleName$".");
+        MyMut.PrivateMessage(PlayerController(Owner), "[CMenu] There is no vehicle called "$VehicleName$" (or its mod is not on for this map).");
         return;
     }
 
