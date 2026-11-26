@@ -312,7 +312,7 @@ Anyone can place real flags on a pole for capture the flag drills, from the Buil
 - **WW2 and Winter War flags on other maps:** placing a WW2 flag needs `bLoadWW2`, and a Winter War flag needs `bLoadWW`, unless the map is from that mod (then its content is already loaded). Vietnam flags never need a setting.
 - **Chat:** placing, resets and removals are announced with the faction's name, for example "Smith placed the DAK flag". Pickups and drops are only announced for a flag placed with **Announce Pickups** on ("Smith picked up the DAK flag"). Turn `bCTFSilent` on (settings page) to stop every flag announcement.
 
-**Each flag's options.** Every flag is placed with its own options. All of them are **off** unless you turn them on. In the CTF Flags menu they are switches: pick one to change it, and the menu stays open and shows the new setting. They are kept for next time, and apply to the next flags you place from the menu (not to flags already out). On the command line they are options of `mutate spawnflag`.
+**Each flag's options.** Every flag is placed with its own options. All of them are **off** unless you turn them on. In the CTF Flags menu they are switches: pick one to change it, and the menu stays open and shows the new setting. They go back to off whenever a new map loads, and apply to the next flags you place from the menu (not to flags already out). On the command line they are options of `mutate spawnflag`.
 
 | Menu switch | Command option | What it does |
 | :--- | :--- | :--- |

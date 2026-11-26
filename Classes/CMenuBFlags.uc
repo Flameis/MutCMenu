@@ -1,20 +1,20 @@
 // The Builder's CTF Flags menu: Capture the Flag flags for either team or a neutral one, placed with a preview like the
 // Actors menu's (whose preview code it shares). Switches in the menu set the options the next flags placed from it get,
-// all off until switched on and remembered between games: a beam above the flag, pickups and drops announced to the
+// all off until switched on and put back to off when a new map loads: a beam above the flag, pickups and drops announced to the
 // server, which team's players see the flag on their map, a timer from the match going live before they do, and whether
 // they see it there while it is carried, whether it is given to a random player (off until switched on) and how long after
 // the match goes live (and to which team's), and whether its carrier gets a CTF Flag item to plant it with. The command
 // line entry makes any other flag. Anyone can place a flag; giving them out now, resetting and removing them is for admins
 // (the server checks again).
-class CMenuBFlags extends CMenuBActors
-	config(MutCMenu_Client);
+class CMenuBFlags extends CMenuBActors;
 
-var config bool bFlagBeam, bFlagAnnounce, bFlagMapCarried, bFlagPlace;
-var config bool bFlagGive;      // given to a random player FlagGiveTimer seconds after the match goes live (off when not set)
-var config int FlagGiveTimer;   // seconds after the match goes live before the flag is given out, 0 (not set) for DEFAULT_GIVE_TIMER
-var config byte FlagGiveTo;     // GIVETO_: who it is given to
-var config byte FlagMapTeams;   // CMAFlag's MAP_ bits: whose players see the flags on their map
-var config int FlagMapTimer;    // seconds after the match goes live before they do
+// Deliberately not config: the switches go back to their defaults (off) on every map
+var bool bFlagBeam, bFlagAnnounce, bFlagMapCarried, bFlagPlace;
+var bool bFlagGive;      // given to a random player FlagGiveTimer seconds after the match goes live (off when not set)
+var int FlagGiveTimer;   // seconds after the match goes live before the flag is given out, 0 (not set) for DEFAULT_GIVE_TIMER
+var byte FlagGiveTo;     // GIVETO_: who it is given to
+var byte FlagMapTeams;   // CMAFlag's MAP_ bits: whose players see the flags on their map
+var int FlagMapTimer;    // seconds after the match goes live before they do
 
 var array<int> TimerSteps;      // what the Map Timer switch steps through
 var array<int> GiveSteps;       // what the Give Timer switch steps through
@@ -22,7 +22,7 @@ var string PlacingCmd;          // the flag being placed, so a switch picked whi
 
 const TEAM_NEUTRAL = 2;
 
-// FlagGiveTo (a config byte, so 0, the value when it isn't set, is anyone)
+// FlagGiveTo (0, its default, is anyone)
 const GIVETO_ANYONE = 0;
 const GIVETO_NORTH = 1;
 const GIVETO_SOUTH = 2;
@@ -192,11 +192,10 @@ function string PlaceLabel()
 	return "Flag Item In Inventory: "$SwitchText(bFlagPlace);
 }
 
-// A switch was changed: saved, shown in the menu, which stays open. Picked while a flag is being placed, the flag is
+// A switch was changed: shown in the menu, which stays open. Picked while a flag is being placed, the flag is
 // still placed afterwards (the menu would otherwise end placing).
 function SwitchChanged(string What)
 {
-	SaveConfig();
 	bStayOpen = true;
 	if (IsInState('ReadyToPlace') && PlacingCmd != "")
 	{
