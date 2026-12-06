@@ -512,6 +512,13 @@ simulated state ReadyToPlace extends MenuVisible
 	{
 		super.PostRender(HUDCanvas);
 		DrawPlacingHints(ROCanvas(HUDCanvas));
+
+		// Marking objective corners: the map interaction draws the border to the next corner from here
+		if (LastCmd ~= "SETCORNER" && MyDA != None)
+		{
+			MyDA.CornerPreviewLoc = PlaceLoc;
+			MyDA.CornerPreviewTime = MyDA.WorldInfo.RealTimeSeconds;
+		}
 	}
 
 	function bool InputKey(int ControllerId, name Key, EInputEvent EventType, float AmountDepressed = 1.f, bool bGamepad = FALSE)

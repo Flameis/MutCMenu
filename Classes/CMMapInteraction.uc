@@ -318,6 +318,29 @@ var array<GroundZone> GroundZones;
 var CMZoneDecals ZoneDecals;   // the decals' owner on this player's game; made when first needed
 var int SightZone, SightPoint; // where the sight checks go on from next frame
 
+// The border of the objective an admin is marking corners for (Builder > Actors > Mark Corner): one edge between two
+// corners, followed along the ground
+const CORNER_STEP = 150.0;          // (3 meters) between points on the ground; also the length of a dash
+const CORNER_MAX_STEPS = 60;        // per marked edge; a longer edge gets longer steps
+const CORNER_PREVIEW_STEPS = 30;    // per edge to the next corner, traced again every frame
+const CORNER_TRACE_UP = 300.0;      // the traces start this far above the straight line between the corners
+const CORNER_TRACE_DOWN = 3000.0;   // and end this far below it
+const CORNER_LIFT = 10.0;           // the line sits this far above the ground
+const CORNER_VIEW_DIST = 20000.0;   // (400 meters) drawn this far out
+const CORNER_PREVIEW_FRESH = 0.3;   // seconds: the Builder's spot for the next corner counts while this fresh
+const CORNER_MARKED = 0;            // edge styles: between two marked corners (amber)
+const CORNER_CLOSE = 1;             // from the last marked corner back to the first (amber, dashed)
+const CORNER_NEXT = 2;              // from the last marked corner to where the next would go (white)
+const CORNER_NEXT_CLOSE = 3;        // from there back to the first (white, dashed)
+struct CornerEdge
+{
+    var array<vector> Pts;
+    var byte Style;
+};
+var array<CornerEdge> CornerEdges;  // the marked edges and the closing one, made again when a corner is added
+var string CornerSig;               // the corners they were made for
+var DummyActor CornerDA;            // the player's own CMenu actor, which has their marked corners
+
 // ====================================================
 // The map
 // ====================================================
@@ -1702,6 +1725,9 @@ event PostRender(Canvas C)
         // With the map closed, the spectator's names and triangles (with it open they would only clutter it)
         if (bSpectatorView && H.bShowHud)
             DrawWorld(C, PC, H);
+        // The border of the objective an admin is marking corners for
+        if (H != None && H.bShowHud)
+            DrawCornersInWorld(C, PC);
         return;
     }
 
@@ -1713,7 +1739,8 @@ event PostRender(Canvas C)
     if (bKeypadGrid)
         DrawKeypadGrid(C, MapWidget);
     if (MapIconShown(MAPICON_BORDERS))
-        DrawObjectiveBorders(C, PC);
+        DrawObjectiveBorders(C, PC, H);
+    DrawCornersOnMap(C, PC);
     PopLayer(C);
 
     PushPriority(C, DSP_Highest);
@@ -2828,11 +2855,13 @@ function DrawStyledButton(Canvas C, ToolButton B, bool bHover)
 // Spectator overlay, left-out teammates and objective borders
 // ====================================================
 
-// Colour for a team: whatever the running HUD uses (north is SideColors[0], south SideColors[1]). With the game's
-// friend and foe colours on (bUseFriendAndFoeColours), a player on a team sees their own side in SideColors[1] and the
-// enemy in SideColors[0], as the game's own map does; spectators always see north and south.
+// Colour for a team, as the running HUD gives it (its GetTeamColor: SideColors in vanilla and Winter War, the faction's
+// colour in WW2). With the game's friend and foe colours on (bUseFriendAndFoeColours), a player on a team sees their own
+// side in the south's colour and the enemy in the north's, as the game's own widgets do; spectators always see north and
+// south.
 function color TeamColour(ROHUD H, byte Team)
 {
+    local color Col;
     local int MyTeam;
 
     if (H == None || Team >= 2)
@@ -2841,9 +2870,11 @@ function color TeamColour(ROHUD H, byte Team)
     {
         MyTeam = PlayerController(Outer).GetTeamNum();
         if (MyTeam < 2)
-            return H.SideColors[(Team == MyTeam) ? 1 : 0];
+            Team = (Team == MyTeam) ? `ALLIES_TEAM_INDEX : `AXIS_TEAM_INDEX;
     }
-    return H.SideColors[Team];
+    Col = H.GetTeamColor(Team);
+    Col.A = 255;
+    return Col;
 }
 
 // The game's own name display (distance setting 0 = none) is turned off while the overlay is on and put back afterwards.
@@ -4031,14 +4062,14 @@ static function bool NearStrobeOn(float Now)
     return (int(Now / STROBE_STEP) % 2) == 0;
 }
 
-// Borders of the capture objectives built with CMenu, in the colour of the team that holds them (white while nobody does),
-// fainter while the objective is closed, with a very faint fill of the same colour inside. The shape is the one the
-// objective captures in.
-function DrawObjectiveBorders(Canvas C, PlayerController PC)
+// Borders of the capture objectives built with CMenu, in the colour of the team that holds them as the player has the
+// game's team colours set (TeamColour; white while nobody does), fainter while the objective is closed, with a very faint
+// fill of the same colour inside. The shape is the one the objective captures in.
+function DrawObjectiveBorders(Canvas C, PlayerController PC, ROHUD H)
 {
     local CMAObjective Objective;
     local ROGameReplicationInfo ROGRI;
-    local int i;
+    local int i, Holder;
     local color LineColor, FillColor;
     local array<vector2D> Shape;
 
@@ -4052,10 +4083,9 @@ function DrawObjectiveBorders(Canvas C, PlayerController PC)
             || !ROGRI.GetObjectiveEnabled(Objective.ObjIndex))
             continue;
 
-        if (ROGRI.GetObjectiveOwner(Objective.ObjIndex) == `AXIS_TEAM_INDEX)
-            LineColor = MakeColor(255, 80, 80, 255);
-        else if (ROGRI.GetObjectiveOwner(Objective.ObjIndex) == `ALLIES_TEAM_INDEX)
-            LineColor = MakeColor(80, 160, 255, 255);
+        Holder = ROGRI.GetObjectiveOwner(Objective.ObjIndex);
+        if (Holder == `AXIS_TEAM_INDEX || Holder == `ALLIES_TEAM_INDEX)
+            LineColor = TeamColour(H, byte(Holder));
         else
             LineColor = MakeColor(255, 255, 255, 220);
         if (!ROGRI.GetObjectiveActive(Objective.ObjIndex))
@@ -4072,6 +4102,223 @@ function DrawObjectiveBorders(Canvas C, PlayerController PC)
 
         for (i = 0; i < Shape.Length; i++)
             DrawSegment(C, Shape[i], Shape[(i + 1) % Shape.Length], 2.0 * UIScale, LineColor);
+    }
+}
+
+// ====================================================
+// The border of the objective being marked
+// ====================================================
+// While an admin marks an objective's corners, they see the border it will have: amber between the corners marked so far
+// and dashed from the last back to the first. While the Builder is placing the next corner, white lines run from the last
+// corner to that spot and on (dashed) to the first, so the shape it would make shows before the click. On the ground with
+// the map closed (followed along it, seen through walls and hills, out to CORNER_VIEW_DIST), and on the map.
+
+// The player's own CMenu actor (the menus have it)
+function DummyActor CornerOwner(PlayerController PC)
+{
+    local int i;
+
+    if (CornerDA != None && !CornerDA.bDeleteMe)
+        return CornerDA;
+    CornerDA = None;
+    for (i = 0; i < PC.Interactions.Length; i++)
+    {
+        if (CMenu(PC.Interactions[i]) != None && CMenu(PC.Interactions[i]).MyDA != None)
+        {
+            CornerDA = CMenu(PC.Interactions[i]).MyDA;
+            break;
+        }
+    }
+    return CornerDA;
+}
+
+// Whether the Builder is placing a corner now, and so where the next one would go
+static function bool CornerPreviewOn(DummyActor DA)
+{
+    return DA.CornerPreviewTime > 0 && DA.WorldInfo.RealTimeSeconds - DA.CornerPreviewTime < CORNER_PREVIEW_FRESH;
+}
+
+// Points along the ground from A to B, at most MaxSteps + 1, each a little above whatever the trace down finds there
+// (the straight line where it finds nothing)
+static function GroundPoints(PlayerController PC, vector A, vector B, int MaxSteps, out array<vector> Pts)
+{
+    local vector P, Start, End, HitLoc, HitNorm;
+    local int Steps, s;
+
+    Pts.Length = 0;
+    Steps = Clamp(int(VSize2D(B - A) / CORNER_STEP + 0.999), 1, MaxSteps);
+    for (s = 0; s <= Steps; s++)
+    {
+        P = A + (B - A) * (float(s) / Steps);
+        Start = P;
+        Start.Z += CORNER_TRACE_UP;
+        End = P;
+        End.Z -= CORNER_TRACE_DOWN;
+        if (PC.Trace(HitLoc, HitNorm, End, Start, false,,, class'Actor'.const.TRACEFLAG_Bullet) != None)
+            P = HitLoc;
+        P.Z += CORNER_LIFT;
+        Pts.AddItem(P);
+    }
+}
+
+// The marked edges and the closing edge, traced again only when a corner is added or they are cleared (corners are only
+// ever added at the end, so the count and the two ends tell)
+function UpdateCornerEdges(PlayerController PC, DummyActor DA)
+{
+    local CornerEdge E;
+    local array<vector> Pts;
+    local string Sig;
+    local int n, i;
+
+    n = DA.MarkedCorners.Length;
+    if (n > 0)
+        Sig = n$":"$int(DA.MarkedCorners[0].X)$","$int(DA.MarkedCorners[0].Y)$":"$int(DA.MarkedCorners[n - 1].X)$","$int(DA.MarkedCorners[n - 1].Y);
+    if (Sig == CornerSig)
+        return;
+    CornerSig = Sig;
+    CornerEdges.Length = 0;
+    for (i = 1; i < n; i++)
+    {
+        GroundPoints(PC, DA.MarkedCorners[i - 1], DA.MarkedCorners[i], CORNER_MAX_STEPS, Pts);
+        E.Pts = Pts;
+        E.Style = CORNER_MARKED;
+        CornerEdges.AddItem(E);
+    }
+    if (n >= 3)
+    {
+        GroundPoints(PC, DA.MarkedCorners[n - 1], DA.MarkedCorners[0], CORNER_MAX_STEPS, Pts);
+        E.Pts = Pts;
+        E.Style = CORNER_CLOSE;
+        CornerEdges.AddItem(E);
+    }
+}
+
+static function color CornerColour(byte Style)
+{
+    if (Style == CORNER_NEXT || Style == CORNER_NEXT_CLOSE)
+        return MakeColor(255, 255, 255, 255);
+    return MakeColor(230, 170, 40, 255);
+}
+
+function DrawCornersInWorld(Canvas C, PlayerController PC)
+{
+    local DummyActor DA;
+    local array<vector> Pts;
+    local vector CamLoc, ViewDir;
+    local rotator CamRot;
+    local float Scale;
+    local bool bNext;
+    local int n, i;
+
+    DA = CornerOwner(PC);
+    if (DA == None)
+        return;
+    n = DA.MarkedCorners.Length;
+    bNext = CornerPreviewOn(DA) && n > 0;
+    UpdateCornerEdges(PC, DA);
+    if (n == 0)
+        return;
+
+    PC.GetPlayerViewPoint(CamLoc, CamRot);
+    ViewDir = vector(CamRot);
+    Scale = FMax(1.0, C.ClipY / 1080.0);
+    for (i = 0; i < CornerEdges.Length; i++)
+    {
+        // While the next corner is being placed, the shape closes through it instead
+        if (!bNext || CornerEdges[i].Style != CORNER_CLOSE)
+            DrawCornerEdge(C, CamLoc, ViewDir, Scale, CornerEdges[i].Pts, CornerEdges[i].Style);
+    }
+    if (bNext)
+    {
+        GroundPoints(PC, DA.MarkedCorners[n - 1], DA.CornerPreviewLoc, CORNER_PREVIEW_STEPS, Pts);
+        DrawCornerEdge(C, CamLoc, ViewDir, Scale, Pts, CORNER_NEXT);
+        if (n >= 2)
+        {
+            GroundPoints(PC, DA.CornerPreviewLoc, DA.MarkedCorners[0], CORNER_PREVIEW_STEPS, Pts);
+            DrawCornerEdge(C, CamLoc, ViewDir, Scale, Pts, CORNER_NEXT_CLOSE);
+        }
+    }
+}
+
+// One edge over the view: a line between each two points next to each other (every other one for a dashed edge), with a
+// dark edge, thinner and fainter further away
+function DrawCornerEdge(Canvas C, vector CamLoc, vector ViewDir, float Scale, array<vector> Pts, byte Style)
+{
+    local vector A, B, SA, SB;
+    local vector2D P1, P2;
+    local float D, Fade, Width;
+    local color Col, Edge;
+    local bool bDashed;
+    local int k;
+
+    Col = CornerColour(Style);
+    bDashed = Style == CORNER_CLOSE || Style == CORNER_NEXT_CLOSE;
+    for (k = 1; k < Pts.Length; k++)
+    {
+        if (bDashed && (k % 2) == 0)
+            continue;
+        A = Pts[k - 1];
+        B = Pts[k];
+        D = VSize((A + B) * 0.5 - CamLoc);
+        if (D > CORNER_VIEW_DIST || !ClipToView(CamLoc, ViewDir, A, B))
+            continue;
+        SA = C.Project(A);
+        SB = C.Project(B);
+        if ((SA.X < 0 && SB.X < 0) || (SA.X > C.ClipX && SB.X > C.ClipX) || (SA.Y < 0 && SB.Y < 0) || (SA.Y > C.ClipY && SB.Y > C.ClipY))
+            continue;
+        Fade = FClamp((CORNER_VIEW_DIST - D) / ZONE_FADE_DIST, 0.0, 1.0);
+        Width = FClamp(3000.0 / FMax(D, 1.0), 1.5, 5.0) * Scale;
+        P1 = V2(SA.X, SA.Y);
+        P2 = V2(SB.X, SB.Y);
+        if (!ClipToRect(P1, P2, -Width, -Width, C.ClipX + Width * 2, C.ClipY + Width * 2))
+            continue;
+        Edge = MakeColor(0, 0, 0, byte(140 * Fade));
+        DrawScreenLine(C, P1, P2, Width + 2 * Scale, Edge);
+        Col.A = byte(230 * Fade);
+        DrawScreenLine(C, P1, P2, Width, Col);
+    }
+}
+
+// The same border on the map, with a dot on each corner (white on the spot for the next one)
+function DrawCornersOnMap(Canvas C, PlayerController PC)
+{
+    local DummyActor DA;
+    local array<vector2D> S;
+    local vector2D P;
+    local color Amber, White;
+    local float Width, Dot;
+    local bool bNext;
+    local int n, i;
+
+    DA = CornerOwner(PC);
+    if (DA == None || DA.MarkedCorners.Length == 0)
+        return;
+    bNext = CornerPreviewOn(DA);
+    for (i = 0; i < DA.MarkedCorners.Length; i++)
+        S.AddItem(WorldToScreen(V2(DA.MarkedCorners[i].X, DA.MarkedCorners[i].Y)));
+    if (bNext)
+        S.AddItem(WorldToScreen(V2(DA.CornerPreviewLoc.X, DA.CornerPreviewLoc.Y)));
+    n = S.Length;
+    Amber = CornerColour(CORNER_MARKED);
+    White = CornerColour(CORNER_NEXT);
+    Width = 2.0 * UIScale;
+    Dot = 6.0 * UIScale;
+
+    for (i = 1; i < n; i++)
+        DrawSegment(C, S[i - 1], S[i], Width, (bNext && i == n - 1) ? White : Amber);
+    if (n >= 3)
+        DrawDashed(C, S[n - 1], S[0], Width, bNext ? White : Amber);
+    for (i = 0; i < n; i++)
+    {
+        P = S[i];
+        if (!InMap(P))
+            continue;
+        if (bNext && i == n - 1)
+            C.SetDrawColor(White.R, White.G, White.B, 255);
+        else
+            C.SetDrawColor(Amber.R, Amber.G, Amber.B, 255);
+        C.SetPos(P.X - Dot * 0.5, P.Y - Dot * 0.5);
+        C.DrawTile(C.DefaultTexture, Dot, Dot, 0, 0, C.DefaultTexture.SizeX, C.DefaultTexture.SizeY);
     }
 }
 

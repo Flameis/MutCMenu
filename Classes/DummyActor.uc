@@ -29,6 +29,9 @@ var string TargetName;
 
 var array<vector2d>				Corners;               // Server side: the corners this player has marked so far
 var array<CMAStaticMesh>			CornerMarkers;         // and the poles standing on them
+var array<vector>               MarkedCorners;         // Client side: the same corners (where the poles stand), for the border preview
+var vector                      CornerPreviewLoc;      // Client side: where the Builder would mark the next corner
+var float                       CornerPreviewTime;     // and when it last said so (real time); the preview line follows it while fresh
 var float                       LastFlagTime;          // Server side: when this player last placed a CTF flag (for the wait between flags)
 
 var string PendingHelp; // client-side: help received in pieces, waiting for ClientShowHelp
@@ -848,6 +851,7 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
 
     Corners.AddItem(Point2d);
     CornerMarkers.AddItem(Marker);
+    ClientAddCorner(PlaceLoc);
 
     if (Corners.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
         MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark at least "$(class'CMAObjective'.const.MIN_CORNER_COUNT - Corners.Length)$" more, then use Spawn Objective");
@@ -855,11 +859,13 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
         MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark more corners, or use Spawn Objective to build the objective");
 }
 
-// Takes away the corner poles and forgets the corners
-function ClearCornerMarkers()
+// Takes away the corner poles and forgets the corners (on the player's game too, unless this actor is going)
+function ClearCornerMarkers(optional bool bGoing)
 {
     local int I;
+    local bool bHad;
 
+    bHad = Corners.Length > 0;
     for (I = 0; I < CornerMarkers.Length; I++)
     {
         if (CornerMarkers[I] != None)
@@ -867,6 +873,19 @@ function ClearCornerMarkers()
     }
     CornerMarkers.Remove(0, CornerMarkers.Length);
     Corners.Remove(0, Corners.Length);
+    if (bHad && !bGoing)
+        ClientClearCorners();
+}
+
+// The player's own copy of their marked corners, for the border the Builder shows while they mark them (CMMapInteraction)
+reliable client function ClientAddCorner(vector Loc)
+{
+    MarkedCorners.AddItem(Loc);
+}
+
+reliable client function ClientClearCorners()
+{
+    MarkedCorners.Length = 0;
 }
 
 // The Builder's Clear Corners (and mutate clearcorners): start the corners again
@@ -885,7 +904,7 @@ reliable server function ServerClearCorners()
 
 event Destroyed()
 {
-    ClearCornerMarkers();
+    ClearCornerMarkers(true);
     Super.Destroyed();
 }
 
