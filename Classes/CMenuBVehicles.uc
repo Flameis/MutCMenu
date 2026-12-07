@@ -186,6 +186,8 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Names.AddItem("MutExtras O-1 Bird Dog (plane)");
         Names.AddItem("MutExtras Plymouth sedan (car)");
         Names.AddItem("MutExtras M102 howitzer (artillery)");
+        Names.AddItem("MutExtras M48A3 Patton (tank)");
+        Names.AddItem("MutExtras T-54 (tank)");
 
         Paths.AddItem("MutExtras.ACHeli_AH1G_Content");
         Paths.AddItem("MutExtras.ACHeli_OH6_Content");
@@ -194,6 +196,8 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACPlane_O1BirdDog");
         Paths.AddItem("MutExtras.ACVehicle_Sedan");
         Paths.AddItem("MutExtras.ACVehicle_M102");
+        Paths.AddItem("MutExtras.ACM48_Tank");
+        Paths.AddItem("MutExtras.ACT54_Tank");
     }
 }
 
