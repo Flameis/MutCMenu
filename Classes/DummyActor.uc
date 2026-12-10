@@ -805,7 +805,8 @@ reliable server function ClearAllPickups()
     `log("All weapon pickups have been cleared.");
 }
 
-// Marks one corner for an objective (or the ends of a decal): a flagpole stands there for everyone to see, and the caller is told.
+// Marks one corner for an objective or a boundary (or the ends of a decal): a flagpole stands there for everyone to see, and
+// the caller is told. The corners become an objective (Spawn Obj) or a boundary (Make Boundary, CMMapManager).
 // It runs on the server. It used to run on the player's own game, where the pole could not be placed for anyone.
 reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
 {
@@ -820,12 +821,12 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
     // Only admins build objectives, so only they mark corners (each one stands a pole for everyone)
     if (!MyMut.IsAuthorized(PC))
     {
-        MyMut.PrivateMessage(PC, "[CMenu] Only admins can mark objective corners");
+        MyMut.PrivateMessage(PC, "[CMenu] Only admins can mark objective and boundary corners");
         return;
     }
     if (Corners.Length >= class'CMAObjective'.const.MAX_CORNER_COUNT)
     {
-        MyMut.PrivateMessage(PC, "[CMenu] An objective can have at most "$class'CMAObjective'.const.MAX_CORNER_COUNT$" corners. Use Spawn Obj, or Clear Corners to start again");
+        MyMut.PrivateMessage(PC, "[CMenu] An objective or boundary can have at most "$class'CMAObjective'.const.MAX_CORNER_COUNT$" corners. Use Spawn Obj or Make Boundary, or Clear Corners to start again");
         return;
     }
 
@@ -854,9 +855,9 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
     ClientAddCorner(PlaceLoc);
 
     if (Corners.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
-        MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark at least "$(class'CMAObjective'.const.MIN_CORNER_COUNT - Corners.Length)$" more, then use Spawn Objective");
+        MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark at least "$(class'CMAObjective'.const.MIN_CORNER_COUNT - Corners.Length)$" more, then use Spawn Obj or Make Boundary");
     else
-        MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark more corners, or use Spawn Objective to build the objective");
+        MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark more corners, or use Spawn Obj to build an objective or Make Boundary to make a boundary");
 }
 
 // Takes away the corner poles and forgets the corners (on the player's game too, unless this actor is going)

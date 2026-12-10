@@ -8,6 +8,8 @@
 //    when one goes away. When a player's team, squad or role changes they are sent the whole set again for their new
 //    view. Drawings are cleared at the start of each round unless the server keeps them.
 //  - ten times a second while any boundary is drawn, keeps players inside them while the match is live (KeepInBoundaries).
+//    With objective boundaries on (mutate objboundaries), every objective's area, the map's own and the Builder's, holds
+//    players the same way.
 class CMMapManager extends Info;
 
 struct MapDrawItem
@@ -62,6 +64,9 @@ const GUNSHIP_DIP = 100;       // how much further down (rotation units, about h
 const BOUNDARY_STEP = 0.1;     // seconds between boundary checks
 const BOUNDARY_JUMP = 1000.0;  // 20 meters: moved further than this between two checks is a teleport (an admin's, a respawn), which frees them
 const BOUNDARY_WARN = 2.0;     // seconds between the "can't leave" messages to one player
+const BOUNDARY_COLOUR = 0;     // red: boundaries made from the Builder's marked corners
+const OBJ_HOLDS_HOLDERS = 5;   // ObjHolds: each objective holds the team holding it (beside CMMapInfo's TEAM_NORTH, TEAM_SOUTH, TEAM_EVERYONE)
+const OBJ_HOLDS_OFF = 255;     // ObjHolds: objectives hold nobody
 const STRIKE_SEARCH = 10000.0; // 200 meters: how far from a barrage or an aircraft a shell with no team can start and be counted as its
     // seconds a left-out teammate (or, for spectators, anyone) stays on the map after dying, as the game does
 
@@ -123,6 +128,7 @@ var array<Pawn> FreshShooters; // who fired a bullet first seen in this look
 var array<BoundaryZone> Boundaries;
 var bool bBoundariesDirty;     // a drawing came, went or moved: Boundaries is made again at the next check
 var array<BoundaryWatch> BoundWatch;
+var byte ObjHolds;             // objective boundaries: who objective areas hold while the match is live (OBJ_HOLDS_OFF: off until the map changes)
 
 function PostBeginPlay()
 {
@@ -1331,7 +1337,8 @@ function RebuildBoundaries()
     }
 }
 
-// Whether a spot is inside a boundary drawn for Team (or for everyone). Open lines aren't an area, so never count.
+// Whether a spot is inside a boundary drawn for Team (or for everyone), or with objective boundaries on, inside an
+// objective that holds Team. Open lines aren't an area, so never count.
 function bool InBoundary(byte Team, vector Loc)
 {
     local int i;
@@ -1344,7 +1351,200 @@ function bool InBoundary(byte Team, vector Loc)
             && class'CMMapInfo'.static.PointInZone(Boundaries[i].Kind, Boundaries[i].Pts, Loc))
             return true;
     }
+    return ObjHolds != OBJ_HOLDS_OFF && InObjectiveBoundary(Team, Loc);
+}
+
+// Objective boundaries: whether a spot is inside an objective in play (the map's own or one built with the Builder) that
+// holds Team
+function bool InObjectiveBoundary(byte Team, vector Loc)
+{
+    local ROGameReplicationInfo GRI;
+    local ROObjective O;
+    local int i;
+
+    GRI = ROGameReplicationInfo(WorldInfo.GRI);
+    if (GRI == None)
+        return false;
+    for (i = 0; i < GRI.Objectives.Length; i++)
+    {
+        O = GRI.Objectives[i];
+        if (O == None || O.bDeleteMe || !GRI.GetObjectiveEnabled(i) || !ObjectiveHolds(O, Team))
+            continue;
+        if (ObjectiveContains(O, Loc))
+            return true;
+    }
     return false;
+}
+
+// Whether an objective holds a player of Team, as ObjHolds says
+function bool ObjectiveHolds(ROObjective O, byte Team)
+{
+    if (ObjHolds == OBJ_HOLDS_HOLDERS)
+        return (Team == `AXIS_TEAM_INDEX && O.ObjState == OBJ_Axis) || (Team == `ALLIES_TEAM_INDEX && O.ObjState == OBJ_Allies);
+    return class'CMMapInfo'.static.BuildZoneFor(ObjHolds, Team);
+}
+
+// Whether a spot is in an objective's area: a Builder objective's shape (height doesn't matter), or a map objective's
+// volume, the area the game captures it in
+static function bool ObjectiveContains(ROObjective O, vector Loc)
+{
+    if (CMAObjective(O) != None)
+        return CMAObjective(O).bObjectiveReady && CMAObjective(O).ContainsLocation(Loc);
+    return O.ObjVolume != None && O.ObjVolume.EncompassesPoint(Loc);
+}
+
+// Who objective boundaries hold, in words
+static function string ObjHoldsWord(byte Holds)
+{
+    switch (Holds)
+    {
+        case OBJ_HOLDS_OFF:                        return "off";
+        case OBJ_HOLDS_HOLDERS:                    return "the team holding each objective";
+        case class'CMMapInfo'.const.TEAM_NORTH:    return "North";
+        case class'CMMapInfo'.const.TEAM_SOUTH:    return "South";
+    }
+    return "everyone";
+}
+
+// mutate objboundaries: off, on / everyone, north, south or holders as ObjHolds; 254 when the word is none of these
+static function byte ParseObjHolds(string Word)
+{
+    switch (Caps(Word))
+    {
+        case "OFF":
+        case "0":
+        case "FALSE":
+            return OBJ_HOLDS_OFF;
+        case "ON":
+        case "1":
+        case "TRUE":
+        case "EVERYONE":
+        case "ALL":
+        case "BOTH":
+            return class'CMMapInfo'.const.TEAM_EVERYONE;
+        case "NORTH":
+        case "N":
+        case "AXIS":
+            return class'CMMapInfo'.const.TEAM_NORTH;
+        case "SOUTH":
+        case "S":
+        case "ALLIES":
+            return class'CMMapInfo'.const.TEAM_SOUTH;
+        case "HOLDERS":
+        case "HOLDER":
+        case "OWNERS":
+        case "OWNER":
+        case "DEFENDERS":
+            return OBJ_HOLDS_HOLDERS;
+    }
+    return 254;
+}
+
+// Turns objective boundaries off or sets who they hold; everyone is told
+function SetObjectiveBoundaries(PlayerController PC, byte Holds)
+{
+    ObjHolds = Holds;
+    if (ObjHolds == OBJ_HOLDS_OFF)
+        WorldInfo.Game.Broadcast(self, "[CMenu] "$PC.PlayerReplicationInfo.PlayerName$" turned objective boundaries off.");
+    else
+        WorldInfo.Game.Broadcast(self, "[CMenu] "$PC.PlayerReplicationInfo.PlayerName$" turned objective boundaries on: while the match is live, "
+            $ObjHoldsWord(ObjHolds)$(ObjHolds == class'CMMapInfo'.const.TEAM_EVERYONE ? "" : " only")$" can't leave an objective they are in.");
+}
+
+// A boundary from corners an admin marked with the Builder (Mark Corner): straight lines round them, closed, drawn for
+// everyone (so everyone sees it on the map and the ground), holding Holds (TEAM_EVERYONE, TEAM_NORTH or TEAM_SOUTH).
+// Corners clicked in an order that crosses itself are gone round instead, as for an objective. Returns its ID, 0 when it
+// couldn't be made (Why says why).
+function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byte Holds, out string Why)
+{
+    local MapDrawItem Item;
+    local array<Vector2D> Shape;
+    local int i, Oldest;
+
+    Shape = class'CMAObjective'.static.CleanCorners(Corners);
+    if (Shape.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
+    {
+        Why = "A boundary needs at least "$class'CMAObjective'.const.MIN_CORNER_COUNT$" marked corners; you have marked "$Corners.Length$". Use Mark Corner at each corner first.";
+        return 0;
+    }
+    if (!class'CMAObjective'.static.IsSimple(Shape))
+        class'CMAObjective'.static.SortAroundMiddle(Shape);
+
+    if (Items.Length >= MAX_ITEMS)
+    {
+        Oldest = OldestNonMarker();
+        if (Oldest == INDEX_NONE)
+        {
+            Why = "The map is full of markers and movement restrictions. Erase some first.";
+            return 0;
+        }
+        RemoveItemAt(Oldest);
+    }
+
+    Item.ID = ++NextID;
+    Item.Kind = class'CMMapInfo'.const.KIND_ZONE_LINES;
+    Item.Colour = BOUNDARY_COLOUR;
+    Item.Team = class'CMMapInfo'.const.TEAM_EVERYONE;
+    Item.Squad = class'CMMapInfo'.const.SQUAD_ALL;
+    Item.OwnerID = PC.PlayerReplicationInfo.PlayerID;
+    Item.OwnerName = PC.PlayerReplicationInfo.PlayerName;
+    Item.Text = class'CMMapInfo'.const.BOUNDARY_TEXT;
+    if (Holds == class'CMMapInfo'.const.TEAM_NORTH)
+        Item.Text $= class'CMMapInfo'.const.BOUNDARY_NORTH;
+    else if (Holds == class'CMMapInfo'.const.TEAM_SOUTH)
+        Item.Text $= class'CMMapInfo'.const.BOUNDARY_SOUTH;
+    for (i = 0; i < Shape.Length; i++)
+        Item.Points $= class'CMMapInfo'.static.EncodePoint(Shape[i]);
+    Item.Points $= class'CMMapInfo'.static.EncodePoint(Shape[0]); // the last point on the first closes it
+    Items.AddItem(Item);
+    bBoundariesDirty = true;
+
+    for (i = 0; i < Infos.Length; i++)
+    {
+        if (Infos[i] != None && Infos[i].LastViewerKey != -1 && CanInfoSee(Infos[i], Item.Team, Item.Squad, Item.OwnerID))
+            Infos[i].AddQueue.AddItem(Item.ID);
+    }
+    return Item.ID;
+}
+
+// mutate makeboundary [--holds everyone|north|south] (-h): a boundary from the sender's marked corners (admins)
+function MakeBoundaryCommand(PlayerController PC, array<string> Args)
+{
+    local DummyActor DA;
+    local string Word, Why;
+    local byte Holds;
+    local int Count;
+
+    if (!IsAdmin(PC))
+    {
+        PrivateMessage(PC, "Only logged in admins can make boundaries.");
+        return;
+    }
+    DA = Mut.FindDummyActor(PC);
+    if (DA == None)
+        return;
+
+    Word = class'CmdOptions'.static.GetOrPositional(Args, "holds", "h");
+    if (Word == "")
+        Holds = class'CMMapInfo'.const.TEAM_EVERYONE;
+    else
+        Holds = ParseObjHolds(Word);
+    if (Holds != class'CMMapInfo'.const.TEAM_EVERYONE && Holds != class'CMMapInfo'.const.TEAM_NORTH
+        && Holds != class'CMMapInfo'.const.TEAM_SOUTH)
+    {
+        PrivateMessage(PC, "--holds must be everyone, north or south.");
+        return;
+    }
+
+    Count = DA.Corners.Length;
+    if (AddCornerBoundary(PC, DA.Corners, Holds, Why) == 0)
+    {
+        PrivateMessage(PC, Why);
+        return;
+    }
+    DA.ClearCornerMarkers();
+    PrivateMessage(PC, "Made a boundary from "$Count$" corners, holding "$ObjHoldsWord(Holds)
+        $" while the match is live. Erase it on the map like any drawing.");
 }
 
 // What moves when this pawn moves: the vehicle for anyone in one (a gunner's seat moves with its vehicle), else the pawn
@@ -1370,7 +1570,7 @@ function KeepInBoundaries()
 
     if (bBoundariesDirty)
         RebuildBoundaries();
-    if (Boundaries.Length == 0)
+    if (Boundaries.Length == 0 && ObjHolds == OBJ_HOLDS_OFF)
     {
         BoundWatch.Length = 0;
         return;
@@ -1757,7 +1957,7 @@ function Reset()
 // Commands
 // ====================================================
 
-// mapundo, mapclear and mapdrawing; true when Args was one of them
+// mapundo, mapclear, mapdrawing, tracers, objboundaries and makeboundary; true when Args was one of them
 function bool HandleCommand(PlayerController PC, array<string> Args)
 {
     local string What;
@@ -1790,6 +1990,33 @@ function bool HandleCommand(PlayerController PC, array<string> Args)
                 PrivateMessage(PC, "Your tracers are "$(Info.bTracersOn ? "on" : "off")$". Use: mutate tracers on | off");
             else
                 PrivateMessage(PC, "Tracers "$(Info.bTracersOn ? "on" : "off")$".");
+            return true;
+
+        // Objective areas as boundaries while the match is live (admins): off, on / everyone, north, south, holders
+        case "OBJBOUNDARIES":
+            What = class'CmdOptions'.static.GetOrPositional(Args, "holds", "h");
+            if (What == "")
+            {
+                PrivateMessage(PC, "Objective boundaries are "$(ObjHolds == OBJ_HOLDS_OFF ? "off" : "on, holding "$ObjHoldsWord(ObjHolds))
+                    $". Admins: mutate objboundaries off | everyone | north | south | holders");
+                return true;
+            }
+            if (!IsAdmin(PC))
+            {
+                PrivateMessage(PC, "Only logged in admins can change objective boundaries.");
+                return true;
+            }
+            Count = ParseObjHolds(What);
+            if (Count == 254)
+            {
+                PrivateMessage(PC, "Use: mutate objboundaries off | everyone | north | south | holders");
+                return true;
+            }
+            SetObjectiveBoundaries(PC, byte(Count));
+            return true;
+
+        case "MAKEBOUNDARY":
+            MakeBoundaryCommand(PC, Args);
             return true;
 
         case "MAPDRAWING":
@@ -1914,4 +2141,5 @@ function SendTo(CMMapInfo Info)
 defaultproperties
 {
     RemoteRole=ROLE_None
+    ObjHolds=255 // OBJ_HOLDS_OFF
 }

@@ -22,7 +22,8 @@ var bool							bFixedRotation;	// The item is placed facing north whatever way t
 const M2_RAISE = 20;
 const DSHK_RAISE = 60;
 
-// The menu goes: the custom objectives, the turrets and resupply point, Clear All, then the spawns. The Capture the Flag
+// The menu goes: the custom objectives and boundaries (Mark Corner's corners become either), the turrets and resupply
+// point, Clear All, then the spawns. The Capture the Flag
 // flags have their own menu (CMenuBFlags, which shares this menu's previews).
 
 // ====================================================
@@ -91,6 +92,18 @@ function bool CheckExceptions(string Command)
 				$"--time / -t : seconds it takes to capture (default: 30)|"
 				$"--owner / -o : who holds it at the start: north, south or neutral (default: neutral)|"
 				$"Example: --name Village --time 45 --owner south", "mutate spawnobj ", , "name,time,owner");
+			return true;
+
+		case "MAKEBOUNDARY":
+			PromptForText("Make Boundary|Makes a boundary from the corners you marked with Mark Corner: while the match is live, players inside it can't walk or drive out. Everyone sees it on the map and the ground; erase it on the map like any drawing.|"
+				$"--holds / -h : who it keeps in: everyone, north or south (default: everyone)|"
+				$"Example: --holds south   (or leave it blank)", "mutate makeboundary ", , "holds");
+			return true;
+
+		case "OBJBOUNDARIES":
+			PromptForText("Objective Boundaries|While the match is live, players inside an objective (the map's own and the ones built here) can't walk or drive out, as with a drawn boundary.|"
+				$"--holds / -h : off, everyone, north, south, or holders (the team holding each objective)|"
+				$"Example: --holds holders   (or just: off)", "mutate objboundaries ", , "holds");
 			return true;
 
 		case "DELETEOBJ":
@@ -269,9 +282,11 @@ defaultproperties
 
 	MenuText.Add("Mark Corner")
 	MenuText.Add("Spawn Obj")
+	MenuText.Add("Make Boundary")
 	MenuText.Add("Clear Corners")
 	MenuText.Add("Delete Obj")
 	MenuText.Add("Clear Objs")
+	MenuText.Add("Obj Boundaries")
 	MenuText.Add("M2 Turret")
 	MenuText.Add("DShK Turret")
 	MenuText.Add("Resupply Point")
@@ -283,9 +298,11 @@ defaultproperties
 
 	MenuCommand.Add("SETCORNER")
 	MenuCommand.Add("SPAWNOBJ")
+	MenuCommand.Add("MAKEBOUNDARY")
 	MenuCommand.Add("CLEARCORNERS")
 	MenuCommand.Add("DELETEOBJ")
 	MenuCommand.Add("CLEAROBJS")
+	MenuCommand.Add("OBJBOUNDARIES")
 	MenuCommand.Add("TURRETM2")
 	MenuCommand.Add("TURRETDSHK")
 	MenuCommand.Add("RESUPPLYPOINT")

@@ -1479,6 +1479,10 @@ function bool CommandOptions(string Command, out string Known)
         case "DELETEOBJ":
             Known = "obj/o";
             return true;
+        case "OBJBOUNDARIES":
+        case "MAKEBOUNDARY":
+            Known = "holds/h";
+            return true;
         case "SPAWNFLAG":
             Known = "team/t flag/f beam/b announce/a map/m timer/d carried/c give/g giveto/o place/p nobeam/n";
             return true;

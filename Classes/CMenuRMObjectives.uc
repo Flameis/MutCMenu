@@ -31,6 +31,10 @@ function bool CheckExceptions(string Command)
             PromptForText("Random Objective|Opens one of the listed objectives at random when the time is up (others are left as they are)|--obj / -o : objectives to pick from, e.g. a,b,c (default: all)|--time / -t : seconds until one opens (default: 0 = right away)|--live / -l : start the countdown when the match goes LIVE|Example: --obj a,b,c --time 60 --live", "Mutate "$Command$" ", , "obj,time,live!");
             return true;
 
+        case "OBJBOUNDARIES":
+            PromptForText("Objective Boundaries|While the match is live, players inside an objective can't walk or drive out, as with a drawn boundary|--holds / -h : off, everyone, north, south, or holders (the team holding each objective)|Example: --holds holders   (or just: off)", "Mutate "$Command$" ", , "holds");
+            return true;
+
         case "SETCAPTIME":
             PromptForText("Minimum Capture Time|--obj / -o : objective letter A-P, or ALL|--time / -t : seconds to capture (greater than 0)|Example: --obj A --time 45   (or just: A 45)", "Mutate "$Command$" ", , "obj,time");
             return true;
@@ -55,6 +59,7 @@ defaultproperties
     MenuText.add("Set All Objectives North")
     MenuText.add("Set All Objectives South")
     MenuText.add("Set Obj Minimum Capture Time")
+    MenuText.add("Objective Boundaries")
 
     MenuCommand.add("OPENOBJ")
     MenuCommand.add("CLOSEOBJ")
@@ -67,4 +72,5 @@ defaultproperties
     MenuCommand.add("SETALLOBJNORTH")
     MenuCommand.add("SETALLOBJSOUTH")
     MenuCommand.add("SETCAPTIME")
+    MenuCommand.add("OBJBOUNDARIES")
 }

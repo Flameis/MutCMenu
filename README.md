@@ -97,7 +97,7 @@ Controls the match system from the menu. It splits into:
 | :--- | :--- |
 | Match Control | Enable or disable match mode, go live, countdown to live, cancel the countdown, reset live, restart the round, end the round, respawn all dead players |
 | Round Settings | Round timer, **respawn deployment time**, friendly fire, automatic respawns, reinforcement tickets for each team. (The round length is not here: it is the `RoundDuration` mutator setting in WebAdmin, and `mutate setroundduration` still works for admins.) |
-| Objectives | Open or close an objective, open one **at random**, set who owns an objective (or all), set minimum capture time |
+| Objectives | Open or close an objective, open one **at random**, set who owns an objective (or all), set minimum capture time, **Objective Boundaries** (see **Objective boundaries** in section 6) |
 | Teams and Weapons | Swap the teams, swap just one team, weapons hold (safeties on) and weapons free (safeties off) |
 | Scrimmage Admin Help | Shows the list of admin commands |
 
@@ -175,7 +175,7 @@ Open **Builder Menu** from the main menu. You aim at the spot you want, and conf
 | Structures | Copy buildings or whole areas you are aiming at and paste them somewhere else. Select several meshes, copy the selection, remove the last one, or clear the selection. See **Copying and pasting structures** below |
 | Static Meshes | The pieces to build with, in lists: **Sandbags**, **Barbed Wire**, **Bunkers**, **Wood Walls**, **Log Walls** and **Other** (see **The piece catalogue** below). Pick a list, then a piece; **0** goes back to the lists. Also copy, paste and delete single objects. Admins also get **Toggle Collision (Builder Pieces)**, which turns a placed piece's collision off and on again for every player, and **Delete Any Placed Object** |
 | Pickups | Turn a weapon into a pickup on the ground: **Custom** (types `--item ` for you to add the weapon path) or **Copy Held Weapon** (the one in your hands) |
-| Actors | In this order: **Mark Corner** and **Spawn Obj**, which let you draw and place a brand new capture objective of your own, with **Clear Corners**, **Delete Obj** and **Clear Objs** to take them away again; an M2 turret, a DShK turret and an ammo resupply point; **Clear All**, which removes everything you placed, flags included; and last the team spawn points (North and South) and their delete entries |
+| Actors | In this order: **Mark Corner**, then **Spawn Obj** to build a brand new capture objective of your own from the corners or **Make Boundary** to make them a boundary (see section 6), with **Clear Corners**, **Delete Obj** and **Clear Objs** to take them away again; **Obj Boundaries**, which turns objective boundaries on or off (section 6); an M2 turret, a DShK turret and an ammo resupply point; **Clear All**, which removes everything you placed, flags included; and last the team spawn points (North and South) and their delete entries |
 | CTF Flags | Capture the Flag flags, for everyone: a flag for each team (for example "CTF Flag: PAVN (North)"), a **Neutral** flag, the switches for the next flags' options, and **CTF Flag: Command Line**, with **Reset Flags** and **Remove Flags** for admins (see **Capture the Flag flags** below) |
 
 **Placing keys** (while a preview is showing; click to place it, or Alt-click in mouse click mode)
@@ -397,7 +397,7 @@ The game's map has room for 32 players per team. With more on a team (MaxPlayers
 
 ### Custom objectives
 
-Admins can build their own capture objectives in the Builder's **Actors** menu: stand at each corner of the area and pick **Mark Corner**, then pick **Spawn Obj** (you need at least three corners). Spawn Obj asks for the objective's **name**, its **capture time** in seconds and **who holds it at the start** (North, South or nobody). In mouse click mode this is a form with a box for each; otherwise the command is typed in the console for you. Leave a box blank for its default: "Custom Objective" and its letter, 30 seconds, and nobody. The objective stands at the height of the corner poles. Only admins can mark corners. Each **Mark Corner** stands a flagpole on the spot for everyone to see, and you are told which corner it was ("Corner 2 marked") and how many more you need. Marking the same spot twice counts once. While you mark corners you see the border the objective will have: an amber line along the ground between your corners, and a dashed one from the last corner back to the first. While the Builder holds out the pole for the next corner, white lines run from your last corner to it and on to the first, so you see the shape before you click. The lines show through walls and hills, and on your map too. Only you see them. The poles are taken away when the objective is built. An objective can have up to 32 corners. **Clear Corners** (or `mutate clearcorners`) takes your poles away so you can start again. The area can be any shape, a square, an L or a triangle. The new objective gets the next free letter, and:
+Admins can build their own capture objectives in the Builder's **Actors** menu: stand at each corner of the area and pick **Mark Corner**, then pick **Spawn Obj** (you need at least three corners). Spawn Obj asks for the objective's **name**, its **capture time** in seconds and **who holds it at the start** (North, South or nobody). In mouse click mode this is a form with a box for each; otherwise the command is typed in the console for you. Leave a box blank for its default: "Custom Objective" and its letter, 30 seconds, and nobody. The objective stands at the height of the corner poles. Only admins can mark corners. The same corners can be made a boundary instead, with **Make Boundary** (see **Boundaries from marked corners** below). Each **Mark Corner** stands a flagpole on the spot for everyone to see, and you are told which corner it was ("Corner 2 marked") and how many more you need. Marking the same spot twice counts once. While you mark corners you see the border the objective will have: an amber line along the ground between your corners, and a dashed one from the last corner back to the first. While the Builder holds out the pole for the next corner, white lines run from your last corner to it and on to the first, so you see the shape before you click. The lines show through walls and hills, and on your map too. Only you see them. The poles are taken away when the objective is built. An objective can have up to 32 corners. **Clear Corners** (or `mutate clearcorners`) takes your poles away so you can start again. The area can be any shape, a square, an L or a triangle. The new objective gets the next free letter, and:
 
 - **It captures by itself, on any server.** It works in every Territories game mode, including WW2, Winter War and GOM, not only in CMenu's own game modes. Players, vehicle crews and turret gunners standing inside the area capture it, with the same rules as the map's own objectives: more people capture faster, squad mates and leaders count for more, it drains when nobody is inside, and the capturing team gets the points. Height does not matter.
 - **It matches its border.** The area you marked is the area that captures, and the border drawn on the map is that same area. Corners clicked in a crossing order (a "bow tie") are put in outline order. A corner clicked twice counts once.
@@ -408,6 +408,25 @@ Admins can build their own capture objectives in the Builder's **Actors** menu: 
 - **Spawning on the squad leader:** players and bots can spawn on their squad leader while a custom objective is open. The North commander's **ambush respawn** is not available while a custom objective is open, and the North team is told so.
 - **Taking them away (admins).** **Delete Obj** (`mutate deleteobj`) removes the objective you name by its letter or name (`--obj B`, `--obj Village`). Only objectives placed with CMenu can be removed; naming one of the map's own objectives is refused. **Clear Objs** (`mutate clearobjs`) removes all of them. Either way their letters are freed. **Clear All** removes them too, with everything else you placed. A removed objective goes from every player's map, its letter and area included.
 - **Steady objective icon.** While you stand in a custom objective, the objective icon at the bottom of the screen stays steady.
+
+### Objective boundaries
+
+Objective areas can keep players in the same way as a drawn boundary, so you don't have to draw one over each objective. Turn it on with **Obj Boundaries** in the Builder's **Actors** menu, **Objective Boundaries** in the Realism Match **Objectives** menu, or `mutate objboundaries`. It works on the map's own objectives (their capture area) and on the ones built with the Builder (the area you marked).
+
+While it is on and the match is **LIVE**, a player held by an objective who is inside it can't leave: step or drive out and you are put back just inside, with "You can't leave this area while the match is live." The rest works as for a drawn boundary: a player outside every objective is free until they walk into one, a teleport or a new life frees you, and before the match is live nobody is held.
+
+| Choice | Who objectives keep in |
+| :--- | :--- |
+| `everyone` (or `on`) | Both teams |
+| `north` / `south` | Only that team |
+| `holders` | Only the team that holds each objective; an objective nobody holds keeps nobody in. When an objective changes hands it keeps in its new owners |
+| `off` | Nobody (the default) |
+
+Only logged in admins can change it, and everyone is told when they do. `mutate objboundaries` on its own says whether it is on. It lasts until the map changes, through new rounds, and starts off on every map.
+
+### Boundaries from marked corners
+
+Instead of drawing a boundary on the map, an admin can walk the area: mark its corners with **Mark Corner** in the Builder's **Actors** menu, as for a custom objective, then pick **Make Boundary**. You see the same preview while you mark: poles on the corners, an amber line along the ground and on your map between them, and a white line from your last corner to where the Builder would put the next one. Make Boundary asks who the boundary keeps in: **everyone** (the default), **north** or **south**. It becomes a red boundary drawn for everyone, so all players see it on their map and painted on the ground, and it works like one drawn with the Restrict tool: erase it, move it or clear it on the map like any other. Corners clicked in a crossing order are put in outline order. You need at least 3 corners (up to 32). The corner poles go once it is made. Only logged in admins can make one (`mutate makeboundary --holds south`).
 
 ### Names on the map
 
@@ -573,6 +592,8 @@ Commands can be typed in the console as `mutate <command> --option value` (short
 | `spawnobj` | (Admin) Builds a custom objective from the corners you marked | `--name/-n <text>`, `--time/-t <seconds>`, `--owner/-o` (north, south, neutral) |
 | `deleteobj` | (Admin) Removes the custom objective you name (not the map's own objectives) | `--obj/-o <letter or name>` |
 | `clearobjs` | (Admin) Removes every custom objective | none |
+| `makeboundary` | (Admin) Makes a boundary from the corners you marked | `--holds/-h` (everyone, north, south; everyone when left out) |
+| `objboundaries` | (Admin) Objective areas keep players in while the match is live, like a boundary. On its own it says whether it is on | `off`, `on`, `everyone`, `north`, `south`, `holders` (or `--holds/-h`) |
 | `clearcorners`, `delnorthspawns`, `delsouthspawns` | Remove your marked corners or custom spawn points | none |
 | `spawnflag` | Places a Capture the Flag flag where you are looking: your team's flag, a team's flag (or the neutral one) with `--team`, or exactly one flag with `--flag` (see the flag table in section 5), with the flag's own options, all off unless given (see **Each flag's options** in section 5). Spectators must use `--team` or `--flag` | `--team/-t` (north, south, axis, allies, finnish, soviet, 0, 1, neutral), `--flag/-f <name>`, `--beam/-b`, `--announce/-a`, `--map/-m` (north, south, both, none), `--timer/-d <seconds>`, `--carried/-c`, `--give/-g <seconds>`, `--giveto/-o` (north, south, anyone), `--place/-p` |
 | `dropflag` | Drops the flag you are carrying | none |
