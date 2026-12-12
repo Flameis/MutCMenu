@@ -189,6 +189,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Names.AddItem("MutExtras M48A3 Patton (tank)");
         Names.AddItem("MutExtras T-54 (tank)");
         Names.AddItem("MutExtras Land Rover (car)");
+        Names.AddItem("MutExtras M113A1 ACAV (carrier)");
 
         Paths.AddItem("MutExtras.ACHeli_AH1G_Content");
         Paths.AddItem("MutExtras.ACHeli_OH6_Content");
@@ -200,6 +201,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACM48_Tank");
         Paths.AddItem("MutExtras.ACT54_Tank");
         Paths.AddItem("MutExtras.ACLandrover_Vehicle");
+        Paths.AddItem("MutExtras.ACM113_APC");
     }
 }
 
