@@ -160,6 +160,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
     {
         Names.AddItem("WW T20");
         Names.AddItem("WW T26");
+        Names.AddItem("WW T26 EarlyWar");
         Names.AddItem("WW T28");
         Names.AddItem("WW HT130");
         Names.AddItem("WW ATGun");
@@ -167,6 +168,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Names.AddItem("WW Skis");
 
         Paths.AddItem("WinterWar.WWVehicle_T20_ActualContent");
+        Paths.AddItem("WinterWar.WWVehicle_T26_ActualContent");
         Paths.AddItem("WinterWar.WWVehicle_T26_EarlyWar_ActualContent");
         Paths.AddItem("WinterWar.WWVehicle_T28_ActualContent");
         Paths.AddItem("WinterWar.WWVehicle_HT130_ActualContent");
