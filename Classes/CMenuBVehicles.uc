@@ -223,7 +223,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACVehicle_M102");
         Paths.AddItem("MutExtras.ACVehicle_M48_Tank");
         Paths.AddItem("MutExtras.ACVehicle_T54_Tank");
-        Paths.AddItem("MutExtras.ACLandrover_Vehicle");
+        Paths.AddItem("MutExtras.ACVehicle_Landrover_Vehicle");
         Paths.AddItem("MutExtras.ACVehicle_M35_Truck");
         Paths.AddItem("MutExtras.ACVehicle_M113_APC");
     }
