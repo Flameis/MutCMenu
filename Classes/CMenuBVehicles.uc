@@ -209,7 +209,7 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Names.AddItem("MutExtras Plymouth sedan (car)");
         Names.AddItem("MutExtras M102 howitzer (artillery)");
         // In development, left out of the list until they are finished (an admin can still place one with Custom,
-        // for example --item MutExtras.ACVehicle_M48_Tank). Put back together with their paths below.
+        // for example --item MutExtrasDev.ACVehicle_M48_Tank). Put back together with their paths below.
         // Names.AddItem("MutExtras M48A3 Patton (tank)");
         // Names.AddItem("MutExtras T-54 (tank)");
         // Names.AddItem("MutExtras Land Rover (car)");
@@ -223,11 +223,11 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACVehicle_O1BirdDog");
         Paths.AddItem("MutExtras.ACVehicle_Sedan");
         Paths.AddItem("MutExtras.ACVehicle_M102");
-        // Paths.AddItem("MutExtras.ACVehicle_M48_Tank");
-        // Paths.AddItem("MutExtras.ACVehicle_T54_Tank");
-        // Paths.AddItem("MutExtras.ACVehicle_Landrover_Vehicle");
-        // Paths.AddItem("MutExtras.ACVehicle_M35_Truck");
-        // Paths.AddItem("MutExtras.ACVehicle_M113_APC");
+        // Paths.AddItem("MutExtrasDev.ACVehicle_M48_Tank");
+        // Paths.AddItem("MutExtrasDev.ACVehicle_T54_Tank");
+        // Paths.AddItem("MutExtrasDev.ACVehicle_Landrover_Vehicle");
+        // Paths.AddItem("MutExtrasDev.ACVehicle_M35_Truck");
+        // Paths.AddItem("MutExtrasDev.ACVehicle_M113_APC");
     }
 }
 
