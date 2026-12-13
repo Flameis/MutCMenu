@@ -65,6 +65,9 @@ const BOUNDARY_STEP = 0.1;     // seconds between boundary checks
 const BOUNDARY_JUMP = 1000.0;  // 20 meters: moved further than this between two checks is a teleport (an admin's, a respawn), which frees them
 const BOUNDARY_WARN = 2.0;     // seconds between the "can't leave" messages to one player
 const BOUNDARY_COLOUR = 0;     // red: boundaries made from the Builder's marked corners
+const CORNERS_BOUNDARY = 0;    // what Make Boundary makes from marked corners (--draws)
+const CORNERS_RESTRICTION = 1;
+const CORNERS_BUILD_ZONE = 2;
 const OBJ_HOLDS_HOLDERS = 5;   // ObjHolds: each objective holds the team holding it (beside CMMapInfo's TEAM_NORTH, TEAM_SOUTH, TEAM_EVERYONE)
 const OBJ_HOLDS_OFF = 255;     // ObjHolds: objectives hold nobody
 const STRIKE_SEARCH = 10000.0; // 200 meters: how far from a barrage or an aircraft a shell with no team can start and be counted as its
@@ -1453,9 +1456,11 @@ function SetObjectiveBoundaries(PlayerController PC, byte Holds)
 
 // A boundary from corners an admin marked with the Builder (Mark Corner): straight lines round them, closed, drawn for
 // everyone (so everyone sees it on the map and the ground), holding Holds (TEAM_EVERYONE, TEAM_NORTH or TEAM_SOUTH).
-// Corners clicked in an order that crosses itself are gone round instead, as for an objective. Returns its ID, 0 when it
-// couldn't be made (Why says why).
-function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byte Holds, out string Why)
+// With Draws CORNERS_RESTRICTION or CORNERS_BUILD_ZONE it is a movement restriction or a build zone instead, drawn for Holds
+// (only that team sees a restriction; a build zone counts for that team). Corners clicked in an order that crosses itself
+// are gone round instead, as for an objective. Returns its ID, 0 when it couldn't be made (Why says why).
+function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byte Holds, out string Why,
+    optional byte Draws = CORNERS_BOUNDARY)
 {
     local MapDrawItem Item;
     local array<Vector2D> Shape;
@@ -1464,7 +1469,7 @@ function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byt
     Shape = class'CMAObjective'.static.CleanCorners(Corners);
     if (Shape.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
     {
-        Why = "A boundary needs at least "$class'CMAObjective'.const.MIN_CORNER_COUNT$" marked corners; you have marked "$Corners.Length$". Use Mark Corner at each corner first.";
+        Why = "It needs at least "$class'CMAObjective'.const.MIN_CORNER_COUNT$" marked corners; you have marked "$Corners.Length$". Use Mark Corner at each corner first.";
         return 0;
     }
     if (!class'CMAObjective'.static.IsSimple(Shape))
@@ -1488,11 +1493,19 @@ function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byt
     Item.Squad = class'CMMapInfo'.const.SQUAD_ALL;
     Item.OwnerID = PC.PlayerReplicationInfo.PlayerID;
     Item.OwnerName = PC.PlayerReplicationInfo.PlayerName;
-    Item.Text = class'CMMapInfo'.const.BOUNDARY_TEXT;
-    if (Holds == class'CMMapInfo'.const.TEAM_NORTH)
-        Item.Text $= class'CMMapInfo'.const.BOUNDARY_NORTH;
-    else if (Holds == class'CMMapInfo'.const.TEAM_SOUTH)
-        Item.Text $= class'CMMapInfo'.const.BOUNDARY_SOUTH;
+    if (Draws == CORNERS_RESTRICTION || Draws == CORNERS_BUILD_ZONE)
+    {
+        Item.Team = Holds;
+        Item.Text = Draws == CORNERS_BUILD_ZONE ? class'CMMapInfo'.const.BUILD_ZONE_TEXT : "";
+    }
+    else
+    {
+        Item.Text = class'CMMapInfo'.const.BOUNDARY_TEXT;
+        if (Holds == class'CMMapInfo'.const.TEAM_NORTH)
+            Item.Text $= class'CMMapInfo'.const.BOUNDARY_NORTH;
+        else if (Holds == class'CMMapInfo'.const.TEAM_SOUTH)
+            Item.Text $= class'CMMapInfo'.const.BOUNDARY_SOUTH;
+    }
     for (i = 0; i < Shape.Length; i++)
         Item.Points $= class'CMMapInfo'.static.EncodePoint(Shape[i]);
     Item.Points $= class'CMMapInfo'.static.EncodePoint(Shape[0]); // the last point on the first closes it
@@ -1507,12 +1520,13 @@ function int AddCornerBoundary(PlayerController PC, array<Vector2D> Corners, byt
     return Item.ID;
 }
 
-// mutate makeboundary [--holds everyone|north|south] (-h): a boundary from the sender's marked corners (admins)
+// mutate makeboundary [--holds everyone|north|south] (-h) [--draws boundary|restriction|buildzone] (-d): a boundary from
+// the sender's marked corners (admins), or a movement restriction or build zone for that team
 function MakeBoundaryCommand(PlayerController PC, array<string> Args)
 {
     local DummyActor DA;
-    local string Word, Why;
-    local byte Holds;
+    local string Word, Why, What;
+    local byte Holds, Draws;
     local int Count;
 
     if (!IsAdmin(PC))
@@ -1536,15 +1550,34 @@ function MakeBoundaryCommand(PlayerController PC, array<string> Args)
         return;
     }
 
+    Word = class'CmdOptions'.static.Get(Args, "draws", "d");
+    if (Word == "" || Word ~= "boundary" || Word ~= "boundaries")
+        Draws = CORNERS_BOUNDARY;
+    else if (Word ~= "restriction" || Word ~= "restrictions")
+        Draws = CORNERS_RESTRICTION;
+    else if (Word ~= "buildzone" || Word ~= "buildzones" || Word ~= "build")
+        Draws = CORNERS_BUILD_ZONE;
+    else
+    {
+        PrivateMessage(PC, "--draws must be boundary, restriction or buildzone.");
+        return;
+    }
+
     Count = DA.Corners.Length;
-    if (AddCornerBoundary(PC, DA.Corners, Holds, Why) == 0)
+    if (AddCornerBoundary(PC, DA.Corners, Holds, Why, Draws) == 0)
     {
         PrivateMessage(PC, Why);
         return;
     }
     DA.ClearCornerMarkers();
-    PrivateMessage(PC, "Made a boundary from "$Count$" corners, holding "$ObjHoldsWord(Holds)
-        $" while the match is live. Erase it on the map like any drawing.");
+    if (Draws == CORNERS_BOUNDARY)
+    {
+        PrivateMessage(PC, "Made a boundary from "$Count$" corners, holding "$ObjHoldsWord(Holds)
+            $" while the match is live. Erase it on the map like any drawing.");
+        return;
+    }
+    What = Draws == CORNERS_BUILD_ZONE ? "build zone" : "movement restriction";
+    PrivateMessage(PC, "Made a "$What$" from "$Count$" corners, for "$ObjHoldsWord(Holds)$". Erase it on the map like any drawing.");
 }
 
 // What moves when this pawn moves: the vehicle for anyone in one (a gunner's seat moves with its vehicle), else the pawn

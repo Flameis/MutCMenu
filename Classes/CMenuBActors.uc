@@ -95,9 +95,10 @@ function bool CheckExceptions(string Command)
 			return true;
 
 		case "MAKEBOUNDARY":
-			PromptForText("Make Boundary|Makes a boundary from the corners you marked with Mark Corner: while the match is live, players inside it can't walk or drive out. Everyone sees it on the map and the ground; erase it on the map like any drawing.|"
-				$"--holds / -h : who it keeps in: everyone, north or south (default: everyone)|"
-				$"Example: --holds south   (or leave it blank)", "mutate makeboundary ", , "holds");
+			PromptForText("Make Boundary|Makes a boundary from the corners you marked with Mark Corner: while the match is live, players inside it can't walk or drive out. Everyone sees it on the map and the ground; erase it on the map like any drawing. It can be a movement restriction or a build zone instead.|"
+				$"--holds / -h : who it keeps in (a restriction or build zone: who it is for): everyone, north or south (default: everyone)|"
+				$"--draws / -d : what it makes: boundary, restriction or buildzone (default: boundary)|"
+				$"Example: --holds south   or   --draws restriction --holds north   (or leave it blank)", "mutate makeboundary ", , "holds,draws");
 			return true;
 
 		case "OBJBOUNDARIES":

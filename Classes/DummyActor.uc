@@ -8,6 +8,7 @@ const MIN_PIECE_SCALE = 0.1;
 const MAX_PIECE_SCALE = 10.0;
 const SETTLE_REACH = 400.0; // how far below a placed vehicle the ground is looked for (8 m)
 const SETTLE_GAP = 10.0;    // and how far above it the vehicle's lowest point is put
+const GROUND_TRACE_TOP = 60000.0; // the ground under a corner drawn on the map is looked for from this high down to as low
 const BUILT_VEHICLE_TAG = 'CMBuilderVehicle'; // vehicles placed with the Builder, which players may remove again
 const MAX_PIECE_HEALTH = 100000;
 var string LastTold;         // Server side: the last Builder refusal this player was told, and when (the same one only once a second)
@@ -840,15 +841,12 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
         return;
     }
 
-    Marker = Spawn(class'CMAStaticMesh',, 'StaticMesh', PlaceLoc, PlaceRot,, true);
+    Marker = StandCornerPole(PlaceLoc, PlaceRot);
     if (Marker == None)
     {
         MyMut.PrivateMessage(PC, "[CMenu] The corner marker could not be placed there. Try a spot nearby");
         return;
     }
-    Marker.ServerSetStaticMesh(StaticMesh'ENV_VN_Flags.Meshes.S_VN_Flagpole');
-    Marker.SetCollision(false, false); // So it never gets in the way of the next corner
-    Marker.Health = 0;
 
     Corners.AddItem(Point2d);
     CornerMarkers.AddItem(Marker);
@@ -858,6 +856,86 @@ reliable server function ServerMarkCorner(vector PlaceLoc, rotator PlaceRot)
         MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark at least "$(class'CMAObjective'.const.MIN_CORNER_COUNT - Corners.Length)$" more, then use Spawn Obj or Make Boundary");
     else
         MyMut.PrivateMessage(PC, "[CMenu] Corner "$Corners.Length$" marked. Mark more corners, or use Spawn Obj to build an objective or Make Boundary to make a boundary");
+}
+
+// A corner's flagpole, seen by everyone; None when it could not be placed
+function CMAStaticMesh StandCornerPole(vector Loc, rotator Rot)
+{
+    local CMAStaticMesh Marker;
+
+    Marker = Spawn(class'CMAStaticMesh',, 'StaticMesh', Loc, Rot,, true);
+    if (Marker == None)
+        return None;
+    Marker.ServerSetStaticMesh(StaticMesh'ENV_VN_Flags.Meshes.S_VN_Flagpole');
+    Marker.SetCollision(false, false); // So it never gets in the way of the next corner
+    Marker.Health = 0;
+    return Marker;
+}
+
+// The ground (or whatever stands on it: a roof, a rock) under a spot seen from above. Volumes are passed through. FallbackZ
+// when nothing is found under it.
+function vector GroundUnder(vector2D P, float FallbackZ)
+{
+    local vector Start, End, HitLoc, HitNorm;
+    local Actor HitActor;
+    local int Tries;
+
+    Start.X = P.X;
+    Start.Y = P.Y;
+    Start.Z = GROUND_TRACE_TOP;
+    End = Start;
+    End.Z = -GROUND_TRACE_TOP;
+    for (Tries = 0; Tries < 8; Tries++)
+    {
+        HitActor = Trace(HitLoc, HitNorm, End, Start, false);
+        if (HitActor == None)
+            break;
+        if (Volume(HitActor) == None)
+            return HitLoc;
+        Start.Z = HitLoc.Z - 10.0;
+    }
+    Start.Z = FallbackZ;
+    return Start;
+}
+
+// Draws: objectives on the map (CMMapInteraction.SendObjectiveArea): the area drawn becomes this admin's marked corners, in
+// place of any marked before, with a pole on the ground at each, as if each had been marked with Mark Corner. Spawn Obj
+// then builds the objective from them (or Make Boundary a boundary). Points: the corners, packed as CMMapInfo.EncodePoint.
+reliable server function ServerCornersFromMap(string Points)
+{
+    local array<vector2D> Pts;
+    local PlayerController PC;
+    local vector Loc;
+    local float FallbackZ;
+    local int i;
+
+    PC = PlayerController(Owner);
+    if (MyMut == None || PC == None)
+        return;
+    if (!MyMut.IsAuthorized(PC))
+    {
+        MyMut.PrivateMessage(PC, "[CMenu] Only admins can build objectives");
+        return;
+    }
+
+    class'CMMapInfo'.static.DecodePoints(Points, Pts);
+    Pts = class'CMAObjective'.static.CleanCorners(Pts); // at most MAX_CORNER_COUNT, no corner twice
+    if (Pts.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
+    {
+        MyMut.PrivateMessage(PC, "[CMenu] The area drawn is too small for an objective. Draw it larger");
+        return;
+    }
+
+    FallbackZ = PC.Pawn != None ? PC.Pawn.Location.Z : PC.Location.Z;
+    ClearCornerMarkers();
+    for (i = 0; i < Pts.Length; i++)
+    {
+        Loc = GroundUnder(Pts[i], FallbackZ);
+        Corners.AddItem(Pts[i]);
+        CornerMarkers.AddItem(StandCornerPole(Loc, rot(0, 0, 0)));
+        ClientAddCorner(Loc);
+    }
+    MyMut.PrivateMessage(PC, "[CMenu] Area drawn: "$Pts.Length$" corners marked. Pick Spawn Obj in the Builder's Actors menu (or type mutate spawnobj) to build the objective, or Clear Corners to start again");
 }
 
 // Takes away the corner poles and forgets the corners (on the player's game too, unless this actor is going)

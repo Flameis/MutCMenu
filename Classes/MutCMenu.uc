@@ -1480,8 +1480,10 @@ function bool CommandOptions(string Command, out string Known)
             Known = "obj/o";
             return true;
         case "OBJBOUNDARIES":
-        case "MAKEBOUNDARY":
             Known = "holds/h";
+            return true;
+        case "MAKEBOUNDARY":
+            Known = "holds/h draws/d";
             return true;
         case "SPAWNFLAG":
             Known = "team/t flag/f beam/b announce/a map/m timer/d carried/c give/g giveto/o place/p nobeam/n";

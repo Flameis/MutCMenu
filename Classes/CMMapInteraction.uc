@@ -148,6 +148,7 @@ const ZONE_FADE_DIST = 5000.0;      // and fade out over the last 100 meters of 
 const ZONE_DASH = 10.0;             // pixels at 1080p: the dashes of a restriction on the map
 const ZONE_GAP = 6.0;
 const ZONE_CLOSE_RADIUS = 14.0;     // pixels at 1080p: a click this close to the first point closes the lines
+const OBJ_CIRCLE_CORNERS = 16;      // corners round a circle drawn as an objective
 
 const BORDER_FILL_ALPHA = 0.12; // the fill inside a custom objective's border: this part of the border's strength
 const BORDER_FILL_STEP = 2.0;   // pixels at 1080p: the height of each strip of that fill
@@ -207,6 +208,7 @@ var config byte SavedColour, SavedIcon;
 var config byte ZoneShape;    // the Restrict tool's shape (ZONE_LINES when not set)
 var config bool bZoneBuild;   // the Restrict tool draws build zones: where a team may build when the Builder's build zones are on
 var config bool bZoneBound;   // the Restrict tool draws boundaries: areas a team can't leave while the match is live
+var config bool bZoneObj;     // the Restrict tool draws objectives: the area becomes the admin's marked corners, for Spawn Obj
 var config byte ZoneBoundTeam; // who a boundary holds: BOUND_DRAWN_FOR (the team it is drawn for), BOUND_NORTH or BOUND_SOUTH
 
 var byte Tool, Colour, Icon, Channel;
@@ -1351,7 +1353,10 @@ function FinishDrag()
     else if (Tool != TOOL_RULER && DragPoints.Length == 2 && Dist(WorldToScreen(DragPoints[0]), WorldToScreen(DragPoints[1])) >= 4.0 * UIScale)
     {
         Kind = DragKind();
-        Send(Kind, DragPoints, class'CMMapInfo'.static.IsZone(Kind) ? ZoneText() : "");
+        if (bZoneObj && class'CMMapInfo'.static.IsZone(Kind))
+            SendObjectiveArea(Kind, DragPoints);
+        else
+            Send(Kind, DragPoints, class'CMMapInfo'.static.IsZone(Kind) ? ZoneText() : "");
     }
     DragPoints.Length = 0;
 }
@@ -1396,6 +1401,12 @@ function ZoneClick(vector2D W)
     }
 
     ZonePoints.AddItem(W);
+    // An objective has at most MAX_CORNER_COUNT corners: the last one allowed ends the lines
+    if (bZoneObj && ZonePoints.Length >= class'CMAObjective'.const.MAX_CORNER_COUNT)
+    {
+        FinishZoneLines();
+        return;
+    }
     // Too many points for one drawing: it goes in pieces, each starting where the last ended
     if (ZonePoints.Length >= class'CMMapInfo'.const.MAX_POINTS)
     {
@@ -1430,13 +1441,20 @@ function string BoundTeamLabel()
     return "Holds: team drawn for";
 }
 
-// The Restrict tool's switch: restrictions, then boundaries, then build zones, then restrictions again
+// The Restrict tool's switch: restrictions, then boundaries, then build zones, then objectives, then restrictions again
 function NextZoneMode()
 {
-    if (bZoneBuild)
+    if (bZoneObj)
+    {
+        bZoneObj = false;
+        bZoneBuild = false;
+        bZoneBound = false;
+    }
+    else if (bZoneBuild)
     {
         bZoneBuild = false;
         bZoneBound = false;
+        bZoneObj = true;
     }
     else if (bZoneBound)
     {
@@ -1449,6 +1467,8 @@ function NextZoneMode()
 
 function string ZoneModeLabel()
 {
+    if (bZoneObj)
+        return "Draws: objectives";
     if (bZoneBuild)
         return "Draws: build zones";
     return bZoneBound ? "Draws: boundaries (live)" : "Draws: restrictions";
@@ -1456,10 +1476,81 @@ function string ZoneModeLabel()
 
 function FinishZoneLines()
 {
-    if (ZonePoints.Length >= 2)
+    if (bZoneObj)
+        SendObjectiveArea(class'CMMapInfo'.const.KIND_ZONE_LINES, ZonePoints);
+    else if (ZonePoints.Length >= 2)
         Send(class'CMMapInfo'.const.KIND_ZONE_LINES, ZonePoints, ZoneText());
     bZoneLining = false;
     ZonePoints.Length = 0;
+}
+
+// The corners of an area drawn with the Restrict tool, going round it: a box's four corners, OBJ_CIRCLE_CORNERS points
+// round a circle, or the points of the lines (the closing point on the first is left off)
+static function array<vector2D> ZoneCorners(byte Kind, array<vector2D> P)
+{
+    local array<vector2D> Out;
+    local vector2D C;
+    local float R, A;
+    local int i;
+
+    if (Kind == class'CMMapInfo'.const.KIND_ZONE_BOX && P.Length >= 2)
+    {
+        Out.AddItem(P[0]);
+        C.X = P[1].X; C.Y = P[0].Y;
+        Out.AddItem(C);
+        Out.AddItem(P[1]);
+        C.X = P[0].X; C.Y = P[1].Y;
+        Out.AddItem(C);
+    }
+    else if (Kind == class'CMMapInfo'.const.KIND_ZONE_CIRCLE && P.Length >= 2)
+    {
+        R = V2DSize(P[1] - P[0]);
+        for (i = 0; i < OBJ_CIRCLE_CORNERS; i++)
+        {
+            A = 2.0 * Pi * i / OBJ_CIRCLE_CORNERS;
+            C.X = P[0].X + R * Cos(A);
+            C.Y = P[0].Y + R * Sin(A);
+            Out.AddItem(C);
+        }
+    }
+    else if (Kind == class'CMMapInfo'.const.KIND_ZONE_LINES)
+    {
+        Out = P;
+        if (Out.Length > 1 && V2DSize(Out[Out.Length - 1] - Out[0]) < class'CMAObjective'.const.MIN_CORNER_GAP)
+            Out.Remove(Out.Length - 1, 1);
+    }
+    return Out;
+}
+
+// Draws: objectives. The area becomes the admin's marked corners on the server (a pole on the ground at each, as with the
+// Builder's Mark Corner, replacing any marked before); Spawn Obj then builds the objective from them.
+function SendObjectiveArea(byte Kind, array<vector2D> P)
+{
+    local PlayerController PC;
+    local DummyActor DA;
+    local array<vector2D> Corners;
+    local string S;
+    local int i;
+
+    PC = PlayerController(Outer);
+    if (PC == None)
+        return;
+    Corners = ZoneCorners(Kind, P);
+    if (Corners.Length < class'CMAObjective'.const.MIN_CORNER_COUNT)
+    {
+        PC.ClientMessage("[CMenu] An objective needs an area: a box, a circle, or lines through at least "
+            $class'CMAObjective'.const.MIN_CORNER_COUNT$" points.");
+        return;
+    }
+    DA = CornerOwner(PC);
+    if (DA == None)
+    {
+        PC.ClientMessage("[CMenu] CMenu isn't ready yet. Try again in a moment.");
+        return;
+    }
+    for (i = 0; i < Corners.Length; i++)
+        S $= class'CMMapInfo'.static.EncodePoint(Corners[i]);
+    DA.ServerCornersFromMap(S);
 }
 
 // Right click and Enter end the lines, Backspace takes the last point back. True when the key was taken.
@@ -2610,8 +2701,8 @@ function DrawToolbar(Canvas C, PlayerController PC)
         for (i = 0; i < NUM_ZONE_SHAPES; i++)
             AddButton(X + i * (Cell + Gap), Y, Cell, BtnH, A_ZONE_SHAPE, i, ZoneShapeName(i), ZoneShape == i);
         Y += BtnH + Gap;
-        AddButton(X, Y, Inner, BtnH, A_ZONE_BUILD, 0, ZoneModeLabel(), bZoneBuild || bZoneBound);
-        if (bZoneBound && !bZoneBuild)
+        AddButton(X, Y, Inner, BtnH, A_ZONE_BUILD, 0, ZoneModeLabel(), bZoneBuild || bZoneBound || bZoneObj);
+        if (bZoneBound && !bZoneBuild && !bZoneObj)
         {
             Y += BtnH + Gap;
             AddButton(X, Y, Inner, BtnH, A_BOUND_TEAM, 0, BoundTeamLabel(), ZoneBoundTeam != BOUND_DRAWN_FOR);
