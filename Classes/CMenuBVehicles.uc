@@ -208,11 +208,13 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Names.AddItem("MutExtras O-1 Bird Dog (plane)");
         Names.AddItem("MutExtras Plymouth sedan (car)");
         Names.AddItem("MutExtras M102 howitzer (artillery)");
-        Names.AddItem("MutExtras M48A3 Patton (tank)");
-        Names.AddItem("MutExtras T-54 (tank)");
-        Names.AddItem("MutExtras Land Rover (car)");
-        Names.AddItem("MutExtras M35A2 truck (transport)");
-        Names.AddItem("MutExtras M113A1 ACAV (carrier)");
+        // In development, left out of the list until they are finished (an admin can still place one with Custom,
+        // for example --item MutExtras.ACVehicle_M48_Tank). Put back together with their paths below.
+        // Names.AddItem("MutExtras M48A3 Patton (tank)");
+        // Names.AddItem("MutExtras T-54 (tank)");
+        // Names.AddItem("MutExtras Land Rover (car)");
+        // Names.AddItem("MutExtras M35A2 truck (transport)");
+        // Names.AddItem("MutExtras M113A1 ACAV (carrier)");
 
         Paths.AddItem("MutExtras.ACHeli_AH1G_Content");
         Paths.AddItem("MutExtras.ACHeli_OH6_Content");
@@ -221,11 +223,11 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACVehicle_O1BirdDog");
         Paths.AddItem("MutExtras.ACVehicle_Sedan");
         Paths.AddItem("MutExtras.ACVehicle_M102");
-        Paths.AddItem("MutExtras.ACVehicle_M48_Tank");
-        Paths.AddItem("MutExtras.ACVehicle_T54_Tank");
-        Paths.AddItem("MutExtras.ACVehicle_Landrover_Vehicle");
-        Paths.AddItem("MutExtras.ACVehicle_M35_Truck");
-        Paths.AddItem("MutExtras.ACVehicle_M113_APC");
+        // Paths.AddItem("MutExtras.ACVehicle_M48_Tank");
+        // Paths.AddItem("MutExtras.ACVehicle_T54_Tank");
+        // Paths.AddItem("MutExtras.ACVehicle_Landrover_Vehicle");
+        // Paths.AddItem("MutExtras.ACVehicle_M35_Truck");
+        // Paths.AddItem("MutExtras.ACVehicle_M113_APC");
     }
 }
 
