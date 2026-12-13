@@ -10,11 +10,14 @@ const MAX_CORNER_COUNT = 32;    // What can be sent to clients
 const DEFAULT_CAPTURE_TIME = 30;
 const MAX_CAPTURE_TIME = 600;   // seconds
 const MAX_NAME_LENGTH = 40;
+const FLOOR_SLACK = 50.0;       // A soldier's middle is this far below the floor at most, lying flat on it; below that is under it
 
 var array<Vector2D> Corners;
 var ROGameInfoTerritories ROGIT;
 var ROGameReplicationInfo ROGRI;
 var string DisplayName;   // ObjName cannot be set while the game runs
+var bool bHasFloor, bHasRoof; // Server: the area counts only above its floor and below its roof, when set (Mark Floor / Mark Roof)
+var float FloorZ, RoofZ;
 
 var repnotify byte ReplicatedObjIndex;
 var repnotify byte ReplicatedObjRepIndex;
@@ -375,14 +378,32 @@ simulated event ReplicatedEvent(name VarName)
 // Capturing (server)
 // ====================================================
 
-// Whether a place is inside the objective's shape. Height does not matter.
+// Whether a place is inside the objective's shape, between its floor and roof when it has them (without them, any height)
 function bool ContainsLocation(vector Loc)
 {
     local Vector2D P;
 
+    if (bHasFloor && Loc.Z < FloorZ - FLOOR_SLACK)
+        return false;
+    if (bHasRoof && Loc.Z > RoofZ)
+        return false;
     P.X = Loc.X;
     P.Y = Loc.Y;
     return PolygonContains(Corners, P);
+}
+
+// The heights the area is kept between; a roof below the floor is taken the other way round
+function SetHeights(bool bFloor, float InFloorZ, bool bRoof, float InRoofZ)
+{
+    bHasFloor = bFloor;
+    bHasRoof = bRoof;
+    FloorZ = InFloorZ;
+    RoofZ = InRoofZ;
+    if (bHasFloor && bHasRoof && RoofZ < FloorZ)
+    {
+        FloorZ = InRoofZ;
+        RoofZ = InFloorZ;
+    }
 }
 
 // One step of the capture, the same sums as the game's own timer does for an objective with a volume

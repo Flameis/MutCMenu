@@ -24,11 +24,16 @@ function Initialize()
     super.Initialize();
 
     LastCmd = TargetName;
-	if (InStr(TargetName, "Heli",,true) != -1 || InStr(TargetName, "Vehicle",,true) != -1)
+	if (IsVehiclePath(TargetName))
 	{
         if (CheckMutsLoaded(TargetName) == false)
             return;
-        VehicleClass = class<ROVehicle>(DynamicLoadObject(LastCmd, class'Class'));
+        VehicleClass = class<ROVehicle>(DynamicLoadObject(LastCmd, class'Class', true));
+        if (VehicleClass == None)
+        {
+            MessageSelf("There is no vehicle called "$LastCmd$".");
+            return;
+        }
         ReferenceSkeletalMesh[0] = VehicleClass.default.Mesh.SkeletalMesh;
         ModifyLoc.z = 140;
         GoToState('ReadyToPlace',, true);
@@ -58,12 +63,17 @@ function bool CheckExceptions(string Command)
             MessageSelf("All vehicles have been cleared.");
             return true;
     }
-    if (InStr(Command, "Heli",,true) != -1 || InStr(Command, "Vehicle",,true) != -1)
+    if (IsVehiclePath(Command))
     {
         if (CheckMutsLoaded(Command) == false)
             return true;
         LastCmd = Command;
-        VehicleClass = class<ROVehicle>(DynamicLoadObject(Command, class'Class'));
+        VehicleClass = class<ROVehicle>(DynamicLoadObject(Command, class'Class', true));
+        if (VehicleClass == None)
+        {
+            MessageSelf("There is no vehicle called "$Command$".");
+            return true;
+        }
         ReferenceSkeletalMesh[0] = VehicleClass.default.Mesh.SkeletalMesh;
         ModifyLoc.z = 140;
 
@@ -71,6 +81,16 @@ function bool CheckExceptions(string Command)
         return true;
     }
     return false;
+}
+
+// A menu entry or --item that names a vehicle class: Package.Class. The menu's own commands (CUSTOM, DELETEVEHICLE,
+// CLEARVICS) have no dot. A class name need not hold "Heli" or "Vehicle" (a custom --item can be any vehicle).
+static function bool IsVehiclePath(string Command)
+{
+    local int Dot;
+
+    Dot = InStr(Command, ".");
+    return Dot > 0 && Dot < Len(Command) - 1 && InStr(Command, " ") == -1;
 }
 
 function DoPlace()
@@ -196,14 +216,14 @@ static function GetModVehicles(bool bWW2, bool bWW, bool bGOM3, bool bGOM4, bool
         Paths.AddItem("MutExtras.ACHeli_OH6_Content");
         Paths.AddItem("MutExtras.ACHeli_UH1H_Content");
         Paths.AddItem("MutExtras.ACHeli_UH1H_Gunship_Content");
-        Paths.AddItem("MutExtras.ACPlane_O1BirdDog");
+        Paths.AddItem("MutExtras.ACVehicle_O1BirdDog");
         Paths.AddItem("MutExtras.ACVehicle_Sedan");
         Paths.AddItem("MutExtras.ACVehicle_M102");
-        Paths.AddItem("MutExtras.ACM48_Tank");
-        Paths.AddItem("MutExtras.ACT54_Tank");
+        Paths.AddItem("MutExtras.ACVehicle_M48_Tank");
+        Paths.AddItem("MutExtras.ACVehicle_T54_Tank");
         Paths.AddItem("MutExtras.ACLandrover_Vehicle");
-        Paths.AddItem("MutExtras.ACM35_Truck");
-        Paths.AddItem("MutExtras.ACM113_APC");
+        Paths.AddItem("MutExtras.ACVehicle_M35_Truck");
+        Paths.AddItem("MutExtras.ACVehicle_M113_APC");
     }
 }
 

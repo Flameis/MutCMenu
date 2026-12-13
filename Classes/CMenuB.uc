@@ -519,6 +519,12 @@ simulated state ReadyToPlace extends MenuVisible
 			MyDA.CornerPreviewLoc = PlaceLoc;
 			MyDA.CornerPreviewTime = MyDA.WorldInfo.RealTimeSeconds;
 		}
+		// Marking the floor or roof: the outline is drawn at the height it would get
+		if ((LastCmd ~= "SETFLOOR" || LastCmd ~= "SETROOF") && MyDA != None)
+		{
+			MyDA.HeightPreviewZ = PlaceLoc.Z;
+			MyDA.HeightPreviewTime = MyDA.WorldInfo.RealTimeSeconds;
+		}
 	}
 
 	function bool InputKey(int ControllerId, name Key, EInputEvent EventType, float AmountDepressed = 1.f, bool bGamepad = FALSE)

@@ -113,6 +113,8 @@ function bool CheckExceptions(string Command)
 			return true;
 
 		case "SETCORNER":
+		case "SETFLOOR":
+		case "SETROOF":
 			StartParts();
 			AddPart(StaticMesh'ENV_VN_Flags.Meshes.S_VN_Flagpole', None, vect(0, 0, 0), rot(0, 0, 0), vect(1, 1, 1));
             GoToState('ReadyToPlace',, true);
@@ -161,6 +163,11 @@ function DoPlace()
 
 		case "SETCORNER":
 			MyDA.ServerMarkCorner(PlaceLoc, PlaceRot); // The server keeps the corner, stands the pole up and tells you
+			return;
+
+		case "SETFLOOR":
+		case "SETROOF":
+			MyDA.ServerMarkHeight(LastCmd == "SETROOF", PlaceLoc); // the height of the spot; aim at the floor or ceiling, or nudge up and down
 			return;
 
 		case "TURRETM2":
@@ -282,6 +289,8 @@ defaultproperties
 	bCanScale=false // Actors are always placed at their own size
 
 	MenuText.Add("Mark Corner")
+	MenuText.Add("Mark Floor")
+	MenuText.Add("Mark Roof")
 	MenuText.Add("Spawn Obj")
 	MenuText.Add("Make Boundary")
 	MenuText.Add("Clear Corners")
@@ -298,6 +307,8 @@ defaultproperties
 	MenuText.Add("Delete South Spawns")
 
 	MenuCommand.Add("SETCORNER")
+	MenuCommand.Add("SETFLOOR")
+	MenuCommand.Add("SETROOF")
 	MenuCommand.Add("SPAWNOBJ")
 	MenuCommand.Add("MAKEBOUNDARY")
 	MenuCommand.Add("CLEARCORNERS")

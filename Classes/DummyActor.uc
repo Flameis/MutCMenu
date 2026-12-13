@@ -31,6 +31,12 @@ var string TargetName;
 var array<vector2d>				Corners;               // Server side: the corners this player has marked so far
 var array<CMAStaticMesh>			CornerMarkers;         // and the poles standing on them
 var array<vector>               MarkedCorners;         // Client side: the same corners (where the poles stand), for the border preview
+var bool                        bCornerFloor, bCornerRoof; // Server side: the next objective's floor and roof (Mark Floor / Mark Roof)
+var float                       CornerFloorZ, CornerRoofZ;
+var CMAStaticMesh               FloorMarker, RoofMarker;   // and the poles showing them
+var bool                        bMarkedFloor, bMarkedRoof; // Client side: the same, for the preview
+var float                       MarkedFloorZ, MarkedRoofZ;
+var float                       HeightPreviewZ, HeightPreviewTime; // Client side: the height the Builder would mark as floor or roof
 var vector                      CornerPreviewLoc;      // Client side: where the Builder would mark the next corner
 var float                       CornerPreviewTime;     // and when it last said so (real time); the preview line follows it while fresh
 var float                       LastFlagTime;          // Server side: when this player last placed a CTF flag (for the wait between flags)
@@ -927,7 +933,7 @@ reliable server function ServerCornersFromMap(string Points)
     }
 
     FallbackZ = PC.Pawn != None ? PC.Pawn.Location.Z : PC.Location.Z;
-    ClearCornerMarkers();
+    ClearCornerMarkers(, true); // a floor and roof marked first are kept
     for (i = 0; i < Pts.Length; i++)
     {
         Loc = GroundUnder(Pts[i], FallbackZ);
@@ -938,12 +944,15 @@ reliable server function ServerCornersFromMap(string Points)
     MyMut.PrivateMessage(PC, "[CMenu] Area drawn: "$Pts.Length$" corners marked. Pick Spawn Obj in the Builder's Actors menu (or type mutate spawnobj) to build the objective, or Clear Corners to start again");
 }
 
-// Takes away the corner poles and forgets the corners (on the player's game too, unless this actor is going)
-function ClearCornerMarkers(optional bool bGoing)
+// Takes away the corner poles and forgets the corners (on the player's game too, unless this actor is going), and the floor
+// and roof unless bKeepHeights
+function ClearCornerMarkers(optional bool bGoing, optional bool bKeepHeights)
 {
     local int I;
     local bool bHad;
 
+    if (!bKeepHeights)
+        ClearHeightMarks(bGoing);
     bHad = Corners.Length > 0;
     for (I = 0; I < CornerMarkers.Length; I++)
     {
@@ -954,6 +963,78 @@ function ClearCornerMarkers(optional bool bGoing)
     Corners.Remove(0, Corners.Length);
     if (bHad && !bGoing)
         ClientClearCorners();
+}
+
+// Mark Floor and Mark Roof (admins): the height of the spot becomes the next objective's floor or roof, shown by a pole
+// standing there. A player counts as inside the objective only between them; without one, there is no limit that way.
+reliable server function ServerMarkHeight(bool bRoof, vector PlaceLoc)
+{
+    local PlayerController PC;
+    local CMAStaticMesh Marker;
+
+    PC = PlayerController(Owner);
+    if (MyMut == None || PC == None)
+        return;
+    if (!MyMut.IsAuthorized(PC))
+    {
+        MyMut.PrivateMessage(PC, "[CMenu] Only admins can mark an objective's floor and roof");
+        return;
+    }
+    Marker = bRoof ? RoofMarker : FloorMarker;
+    if (Marker != None)
+        Marker.Destroy();
+    Marker = StandCornerPole(PlaceLoc, rot(0, 0, 0));
+    if (bRoof)
+    {
+        bCornerRoof = true;
+        CornerRoofZ = PlaceLoc.Z;
+        RoofMarker = Marker;
+    }
+    else
+    {
+        bCornerFloor = true;
+        CornerFloorZ = PlaceLoc.Z;
+        FloorMarker = Marker;
+    }
+    ClientSetHeightMark(bRoof, true, PlaceLoc.Z);
+    MyMut.PrivateMessage(PC, "[CMenu] "$(bRoof ? "Roof" : "Floor")$" marked. The next objective you build counts players only "
+        $(bRoof ? "below" : "above")$" this height"$((bCornerFloor && bCornerRoof) ? " (between the floor and the roof, "$int((CornerRoofZ - CornerFloorZ) / 50.0)$" m apart)" : "")
+        $". Clear Corners takes it away");
+}
+
+// Forgets the floor and roof and takes their poles away
+function ClearHeightMarks(optional bool bGoing)
+{
+    local bool bHad;
+
+    bHad = bCornerFloor || bCornerRoof;
+    if (FloorMarker != None)
+        FloorMarker.Destroy();
+    if (RoofMarker != None)
+        RoofMarker.Destroy();
+    FloorMarker = None;
+    RoofMarker = None;
+    bCornerFloor = false;
+    bCornerRoof = false;
+    if (bHad && !bGoing)
+    {
+        ClientSetHeightMark(false, false, 0);
+        ClientSetHeightMark(true, false, 0);
+    }
+}
+
+reliable client function ClientSetHeightMark(bool bRoof, bool bSet, float Z)
+{
+    if (bRoof)
+    {
+        bMarkedRoof = bSet;
+        MarkedRoofZ = Z;
+    }
+    else
+    {
+        bMarkedFloor = bSet;
+        MarkedFloorZ = Z;
+    }
 }
 
 // The player's own copy of their marked corners, for the border the Builder shows while they mark them (CMMapInteraction)
@@ -972,13 +1053,27 @@ reliable server function ServerClearCorners()
 {
     local PlayerController PC;
     local int Count;
+    local bool bHeights;
 
     PC = PlayerController(Owner);
     if (MyMut == None || PC == None)
         return;
     Count = Corners.Length;
+    bHeights = bCornerFloor || bCornerRoof;
     ClearCornerMarkers();
-    MyMut.PrivateMessage(PC, "[CMenu] Cleared "$Count$" marked corner"$(Count == 1 ? "" : "s"));
+    MyMut.PrivateMessage(PC, "[CMenu] Cleared "$Count$" marked corner"$(Count == 1 ? "" : "s")$(bHeights ? ", and the floor and roof" : ""));
+}
+
+// How high an objective's area reaches, in words for the builder
+static function string HeightWords(CMAObjective O)
+{
+    if (O.bHasFloor && O.bHasRoof)
+        return "between its floor and roof, "$int((O.RoofZ - O.FloorZ) / 50.0)$" m apart";
+    if (O.bHasFloor)
+        return "above its floor, no roof";
+    if (O.bHasRoof)
+        return "below its roof, no floor";
+    return "any height";
 }
 
 event Destroyed()
@@ -1085,10 +1180,11 @@ reliable server function ServerSpawnObjective(vector SpawnLocation, array<Vector
         MyMut.PrivateMessage(PC, "[CMenu] The objective could not be built: the corners are too close together, or all the objective slots are in use");
         return;
     }
+    CMPO.SetHeights(bCornerFloor, CornerFloorZ, bCornerRoof, CornerRoofZ);
 
     ClearCornerMarkers();
     MyMut.PrivateMessage(PC, "[CMenu] Built objective "$CMPO.ObjShortName$", \""$CMPO.DisplayName$"\" ("$ObjectiveCorners.Length$" corners, "
-        $CMPO.MinimumCaptureTime$" seconds to capture, held by "$MyMut.ObjectiveOwnerWord(CMPO)$"). Realism Match commands such as openobj and setobjnorth work on it");
+        $CMPO.MinimumCaptureTime$" seconds to capture, held by "$MyMut.ObjectiveOwnerWord(CMPO)$", "$HeightWords(CMPO)$"). Realism Match commands such as openobj and setobjnorth work on it");
 }
 
 function string IntToString(int Int)

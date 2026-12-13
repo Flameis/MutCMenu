@@ -68,6 +68,14 @@ const A_ZONE_BUILD = 18;   // the Restrict tool's switch: movement restrictions,
 const A_OPACITY = 19;     // the drawings' opacity slider (dragged)
 const A_BOUND_TEAM = 20;  // the Restrict tool's Holds switch for boundaries: the team it is drawn for, North or South
 const A_KEYPADS = 21;     // the keypad grid over the map, on or off
+const A_OBJ_FIELD = 22;   // Draws: objectives: a box to type the objective's name or capture time in (Arg: a FIELD_ value)
+const A_OBJ_OWNER = 23;   // and who holds it at the start: nobody, North, South
+const A_OBJ_SPAWN = 24;   // and Spawn Obj, which builds it from the area drawn (mutate spawnobj)
+
+const FIELD_LABEL = 0;    // what the typing goes to: a text label on the map,
+const FIELD_OBJ_NAME = 1; // the objective's name,
+const FIELD_OBJ_TIME = 2; // or its capture time in seconds
+const OBJ_TIME_CHARS = 3;
 
 // The keypad grid
 const KEYPAD_LINES = 30;          // keypad rows (and columns) across the map: 10 grid squares of 3
@@ -262,6 +270,9 @@ var bool bRightOwned;          // the right mouse press finished the lines, so i
 
 var bool bTyping, bShift;
 var string TypeText;
+var byte TypeField;            // where the typing goes (FIELD_LABEL unless a Draws: objectives box was clicked)
+var string ObjFormName, ObjFormTime; // Draws: objectives: the next objective's name and capture time as typed (blank: the default)
+var byte ObjFormOwner;         // and who holds it: 0 nobody, 1 North, 2 South
 var vector2D TypeAt;
 
 // Spectator overlay
@@ -334,6 +345,7 @@ const CORNER_MARKED = 0;            // edge styles: between two marked corners (
 const CORNER_CLOSE = 1;             // from the last marked corner back to the first (amber, dashed)
 const CORNER_NEXT = 2;              // from the last marked corner to where the next would go (white)
 const CORNER_NEXT_CLOSE = 3;        // from there back to the first (white, dashed)
+const CORNER_HEIGHT = 4;            // the outline at the marked floor or roof height, and the uprights between (light blue)
 struct CornerEdge
 {
     var array<vector> Pts;
@@ -773,6 +785,7 @@ function bool MousePressed()
             break;
         case TOOL_TEXT:
             bTyping = true;
+            TypeField = FIELD_LABEL;
             TypeText = "";
             TypeAt = W;
             break;
@@ -957,6 +970,21 @@ function PressButton(ToolButton B)
             Cancel();
             ZoneBoundTeam = (ZoneBoundTeam + 1) % 3;
             SaveConfig();
+            break;
+        case A_OBJ_FIELD:
+            Cancel();
+            bTyping = true;
+            TypeField = B.Arg;
+            TypeText = (B.Arg == FIELD_OBJ_NAME) ? ObjFormName : ObjFormTime;
+            break;
+        case A_OBJ_OWNER:
+            Cancel();
+            ObjFormOwner = (ObjFormOwner + 1) % 3;
+            break;
+        case A_OBJ_SPAWN:
+            Cancel();
+            PlayerController(Outer).ConsoleCommand(ObjSpawnCommand());
+            ObjFormName = ""; // the next objective gets its own name; the time and owner stay for it
             break;
         case A_CTX:
             ContextEntry(B.Arg);
@@ -1186,6 +1214,7 @@ function Cancel()
     bDragging = false;
     bMoving = false;
     bTyping = false;
+    TypeField = FIELD_LABEL;
     bZoneLining = false;
     ZonePoints.Length = 0;
     DragPoints.Length = 0;
@@ -1219,7 +1248,9 @@ function bool TypeKey(name Key, EInputEvent EventType)
     else
     {
         Ch = KeyChar(Key, bShift);
-        if (Ch != "" && Len(TypeText) < class'CMMapInfo'.const.MAX_TEXT)
+        if (TypeField == FIELD_OBJ_TIME && InStr("0123456789", Ch) == INDEX_NONE)
+            Ch = "";
+        if (Ch != "" && Len(TypeText) < TypeLimit())
             TypeText $= Ch;
     }
     return true;
@@ -1227,9 +1258,84 @@ function bool TypeKey(name Key, EInputEvent EventType)
 
 function FinishTyping()
 {
+    if (bTyping && TypeField != FIELD_LABEL)
+    {
+        if (TypeField == FIELD_OBJ_NAME)
+            ObjFormName = TypeText;
+        else
+            ObjFormTime = TypeText;
+        bTyping = false;
+        TypeField = FIELD_LABEL;
+        TypeText = "";
+        return;
+    }
     if (bTyping && TypeText != "")
         SendSingle(class'CMMapInfo'.const.KIND_TEXT, TypeAt, TypeText);
     Cancel();
+}
+
+// The corners marked or drawn for the next objective (the player's own copy)
+function int ObjCornerCount()
+{
+    local DummyActor DA;
+
+    DA = CornerOwner(PlayerController(Outer));
+    return DA != None ? DA.MarkedCorners.Length : 0;
+}
+
+function string ObjSpawnLabel()
+{
+    local int n;
+
+    n = ObjCornerCount();
+    if (n < class'CMAObjective'.const.MIN_CORNER_COUNT)
+        return "Spawn Obj (draw an area first)";
+    return "Spawn Obj ("$n$" corners)";
+}
+
+// The longest text a box takes
+function int TypeLimit()
+{
+    if (TypeField == FIELD_OBJ_NAME)
+        return class'CMAObjective'.const.MAX_NAME_LENGTH;
+    if (TypeField == FIELD_OBJ_TIME)
+        return OBJ_TIME_CHARS;
+    return class'CMMapInfo'.const.MAX_TEXT;
+}
+
+// Draws: objectives' boxes as shown on their buttons, with the cursor in the one being typed in
+function string ObjFieldLabel(byte Field)
+{
+    local string V;
+
+    V = (bTyping && TypeField == Field) ? TypeText $ "_" : (Field == FIELD_OBJ_NAME ? ObjFormName : ObjFormTime);
+    if (Field == FIELD_OBJ_NAME)
+        return "Name: "$(V != "" ? V : "(Custom Objective)");
+    return "Capture time: "$(V != "" ? V$" s" : "(30 s)");
+}
+
+function string ObjOwnerLabel()
+{
+    switch (ObjFormOwner)
+    {
+        case 1: return "Held by: "$class'CMAFlag'.static.TeamWord(PlayerController(Outer).WorldInfo, `AXIS_TEAM_INDEX);
+        case 2: return "Held by: "$class'CMAFlag'.static.TeamWord(PlayerController(Outer).WorldInfo, `ALLIES_TEAM_INDEX);
+    }
+    return "Held by: nobody";
+}
+
+// The command Spawn Obj runs: the boxes left blank take spawnobj's defaults
+function string ObjSpawnCommand()
+{
+    local string Cmd;
+
+    Cmd = "mutate spawnobj";
+    if (ObjFormName != "")
+        Cmd $= " --name "$Repl(ObjFormName, "\"", "");
+    if (ObjFormTime != "")
+        Cmd $= " --time "$ObjFormTime;
+    Cmd $= " --owner "$(ObjFormOwner == 1 ? "north" : (ObjFormOwner == 2 ? "south" : "neutral"));
+    return Cmd;
 }
 
 // The character a key types (US keyboard), or "" for keys that don't type
@@ -1907,7 +2013,7 @@ event PostRender(Canvas C)
             DrawMeasure(C);
         }
 
-        if (bTyping)
+        if (bTyping && TypeField == FIELD_LABEL)
             DrawLabel(C, WorldToScreen(TypeAt), TypeText $ "_", class'CMMapInfo'.static.GetColour(Colour), false);
     }
     PopLayer(C);
@@ -2706,6 +2812,18 @@ function DrawToolbar(Canvas C, PlayerController PC)
         {
             Y += BtnH + Gap;
             AddButton(X, Y, Inner, BtnH, A_BOUND_TEAM, 0, BoundTeamLabel(), ZoneBoundTeam != BOUND_DRAWN_FOR);
+        }
+        // Draws: objectives: the objective's name, capture time and owner, then Spawn Obj to build it from the area drawn
+        if (bZoneObj)
+        {
+            Y += BtnH + Gap;
+            AddButton(X, Y, Inner, BtnH, A_OBJ_FIELD, FIELD_OBJ_NAME, ObjFieldLabel(FIELD_OBJ_NAME), bTyping && TypeField == FIELD_OBJ_NAME);
+            Y += BtnH + Gap;
+            AddButton(X, Y, Inner, BtnH, A_OBJ_FIELD, FIELD_OBJ_TIME, ObjFieldLabel(FIELD_OBJ_TIME), bTyping && TypeField == FIELD_OBJ_TIME);
+            Y += BtnH + Gap;
+            AddButton(X, Y, Inner, BtnH, A_OBJ_OWNER, 0, ObjOwnerLabel(), ObjFormOwner != 0);
+            Y += BtnH + Gap;
+            AddButton(X, Y, Inner, BtnH, A_OBJ_SPAWN, 0, ObjSpawnLabel(), false, ObjCornerCount() < class'CMAObjective'.const.MIN_CORNER_COUNT);
         }
         Y += BtnH + Gap * 3;
     }
@@ -4288,6 +4406,8 @@ static function color CornerColour(byte Style)
 {
     if (Style == CORNER_NEXT || Style == CORNER_NEXT_CLOSE)
         return MakeColor(255, 255, 255, 255);
+    if (Style == CORNER_HEIGHT)
+        return MakeColor(90, 200, 255, 255);
     return MakeColor(230, 170, 40, 255);
 }
 
@@ -4329,6 +4449,55 @@ function DrawCornersInWorld(Canvas C, PlayerController PC)
             DrawCornerEdge(C, CamLoc, ViewDir, Scale, Pts, CORNER_NEXT_CLOSE);
         }
     }
+    DrawHeightsInWorld(C, CamLoc, ViewDir, Scale, DA);
+}
+
+// The marked floor and roof: the shape's outline at each height, uprights at the corners between them (or between the
+// ground and the one that is marked), and in white the height the Builder would mark now
+function DrawHeightsInWorld(Canvas C, vector CamLoc, vector ViewDir, float Scale, DummyActor DA)
+{
+    local array<vector> Pts;
+    local float Low, High;
+    local int n, i;
+
+    n = DA.MarkedCorners.Length;
+    if (n < 2)
+        return;
+    if (DA.bMarkedFloor)
+        DrawCornerEdge(C, CamLoc, ViewDir, Scale, OutlineAt(DA.MarkedCorners, DA.MarkedFloorZ), CORNER_HEIGHT);
+    if (DA.bMarkedRoof)
+        DrawCornerEdge(C, CamLoc, ViewDir, Scale, OutlineAt(DA.MarkedCorners, DA.MarkedRoofZ), CORNER_HEIGHT);
+    if (DA.HeightPreviewTime > 0 && DA.WorldInfo.RealTimeSeconds - DA.HeightPreviewTime < CORNER_PREVIEW_FRESH)
+        DrawCornerEdge(C, CamLoc, ViewDir, Scale, OutlineAt(DA.MarkedCorners, DA.HeightPreviewZ), CORNER_NEXT);
+    if (!DA.bMarkedFloor && !DA.bMarkedRoof)
+        return;
+    for (i = 0; i < n; i++)
+    {
+        Low = DA.bMarkedFloor ? DA.MarkedFloorZ : DA.MarkedCorners[i].Z;
+        High = DA.bMarkedRoof ? DA.MarkedRoofZ : DA.MarkedCorners[i].Z;
+        Pts.Length = 2;
+        Pts[0] = DA.MarkedCorners[i];
+        Pts[0].Z = FMin(Low, High);
+        Pts[1] = DA.MarkedCorners[i];
+        Pts[1].Z = FMax(Low, High);
+        DrawCornerEdge(C, CamLoc, ViewDir, Scale, Pts, CORNER_HEIGHT);
+    }
+}
+
+// The corners at one height, closed back on the first
+static function array<vector> OutlineAt(array<vector> Corners, float Z)
+{
+    local array<vector> Pts;
+    local vector P;
+    local int i;
+
+    for (i = 0; i <= Corners.Length; i++)
+    {
+        P = Corners[i % Corners.Length];
+        P.Z = Z;
+        Pts.AddItem(P);
+    }
+    return Pts;
 }
 
 // One edge over the view: a line between each two points next to each other (every other one for a dashed edge), with a

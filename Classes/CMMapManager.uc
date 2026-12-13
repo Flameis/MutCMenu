@@ -1569,7 +1569,7 @@ function MakeBoundaryCommand(PlayerController PC, array<string> Args)
         PrivateMessage(PC, Why);
         return;
     }
-    DA.ClearCornerMarkers();
+    DA.ClearCornerMarkers(, true); // the floor and roof are for objectives: kept for the next one
     if (Draws == CORNERS_BOUNDARY)
     {
         PrivateMessage(PC, "Made a boundary from "$Count$" corners, holding "$ObjHoldsWord(Holds)
@@ -1608,7 +1608,7 @@ function KeepInBoundaries()
         BoundWatch.Length = 0;
         return;
     }
-    bLive = Mut != None && Mut.LiveFor() >= 0;
+    bLive = Mut != None && Mut.BoundariesLive();
 
     // Players who left or have no pawn are forgotten
     for (i = BoundWatch.Length - 1; i >= 0; i--)

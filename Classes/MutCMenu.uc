@@ -11,7 +11,7 @@ class MutCMenu extends ROMutator
 
 // Help longer than this goes to the player in pieces (ShowHelpToPlayer); one network call can only carry so much
 const HELP_PART_CHARS = 400;
-const BIRD_DOG_CLASS = "MutExtras.ACPlane_O1BirdDog"; // the flyable plane (mutate spawnplane)
+const BIRD_DOG_CLASS = "MutExtras.ACVehicle_O1BirdDog"; // the flyable plane (mutate spawnplane)
 
 var array<DummyActor>           DummyActors;
 
@@ -1163,6 +1163,18 @@ function bool MatchIsLive()
     RM = FindRealismMatch();
     if (RM != None && RM.bMatchEnabled)
         return RM.bMatchLive;
+    return ROGameInfo(WorldInfo.Game) != None && ROGameInfo(WorldInfo.Game).bRoundHasBegun;
+}
+
+// Whether boundaries hold players: only while Realism Match's match mode is on and LIVE. Without match mode (practice,
+// public play) nobody is held, round started or not. A server without Realism Match holds once the round has started.
+function bool BoundariesLive()
+{
+    local MutRealismMatch RM;
+
+    RM = FindRealismMatch();
+    if (RM != None)
+        return RM.bMatchEnabled && RM.bMatchLive;
     return ROGameInfo(WorldInfo.Game) != None && ROGameInfo(WorldInfo.Game).bRoundHasBegun;
 }
 
